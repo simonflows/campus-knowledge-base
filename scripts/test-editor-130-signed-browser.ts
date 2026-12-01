@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { chromium, type Browser, type Page } from "playwright-core";
+import type { DistributionReport } from "../lib/distribution-contract";
 
 type Accounts = {
   staff: string;
@@ -339,6 +340,193 @@ async function verifyOriginalRetry(page: Page, origin: string) {
   );
 }
 
+const newsSources = {
+  "midis-news": ["МИДиС", "https://midis.ru/novosti/"],
+  "susu-news": ["ЮУрГУ", "https://www.susu.ru/ru/news/all"],
+  "suur-cci-news": ["Южно-Уральская ТПП", "https://tpp74.ru/deystvite2/cp/"],
+} as const;
+const mapSources = { yandex: "Яндекс Карты", "2gis": "2ГИС" } as const;
+
+async function checkDistributionReport(page: Page, api: string) {
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.url() === api &&
+        response.request().method() === "POST" &&
+        response.request().postDataJSON()?.action === "check"
+    ),
+    page
+      .getByRole("button", { name: "Проверить площадки", exact: true })
+      .click(),
+  ]);
+  assert.equal(response.status(), 200);
+  assert.equal(response.headers()["cache-control"], "private, no-store");
+  return (await response.json()) as DistributionReport;
+}
+
+async function verifyDistributionReport(
+  page: Page,
+  report: DistributionReport
+) {
+  assert.ok(Array.isArray(report.observations));
+  assert.deepEqual(
+    report.observations.map(({ id }) => id).sort(),
+    [...Object.keys(newsSources), ...Object.keys(mapSources)].sort()
+  );
+  await page.getByRole("heading", { name: "Площадки и источники" }).waitFor();
+
+  for (const [id, [owner, url]] of Object.entries(newsSources)) {
+    const observation = report.observations.find((entry) => entry.id === id);
+    assert.ok(observation, id);
+    assert.equal(observation.owner, owner);
+    assert.equal(observation.url, url);
+    assert.equal(observation.type, "news");
+    assert.equal(observation.method, "page");
+    assert.ok(
+      observation.state === "confirmed" || observation.state === "unavailable",
+      id
+    );
+    const card = page.locator(`#site-${id}`);
+    await card.getByRole("heading", { name: owner, exact: true }).waitFor();
+    const checked = card.getByText("Последняя успешная проверка", {
+      exact: false,
+    });
+    const attempted = card.getByText("Последняя попытка", { exact: false });
+    if (observation.state === "confirmed") {
+      assert.ok(observation.checkedAt && observation.validUntil, id);
+      assert.ok(Date.parse(observation.checkedAt) <= Date.now(), id);
+      assert.ok(Date.parse(observation.validUntil) > Date.now(), id);
+      assert.equal(observation.attemptedAt, undefined, id);
+      await card
+        .getByText("Подтверждено источником", { exact: true })
+        .waitFor();
+      assert.equal(
+        await checked.locator("time").getAttribute("datetime"),
+        observation.checkedAt
+      );
+      assert.equal(await attempted.count(), 0);
+      assert.equal(
+        await card
+          .getByRole("link", { name: "Открыть источник", exact: true })
+          .getAttribute("href"),
+        url
+      );
+    } else {
+      assert.equal(observation.checkedAt, undefined, id);
+      assert.equal(observation.validUntil, undefined, id);
+      assert.equal(observation.example, undefined, id);
+      assert.ok(
+        observation.attemptedAt &&
+          Date.parse(observation.attemptedAt) <= Date.now(),
+        id
+      );
+      assert.equal(
+        observation.reason,
+        "Источник недоступен для текущей проверки."
+      );
+      await card.getByText("Источник недоступен", { exact: true }).waitFor();
+      await card.getByText(observation.reason, { exact: false }).waitFor();
+      assert.equal(
+        await attempted.locator("time").getAttribute("datetime"),
+        observation.attemptedAt
+      );
+      assert.equal(await checked.count(), 0);
+      assert.equal(
+        await card
+          .getByRole("link", { name: "Открыть для сверки", exact: true })
+          .getAttribute("href"),
+        url
+      );
+    }
+  }
+
+  for (const [id, owner] of Object.entries(mapSources)) {
+    const observation = report.observations.find((entry) => entry.id === id);
+    assert.ok(observation, id);
+    assert.equal(observation.owner, owner);
+    assert.equal(observation.type, "map");
+    assert.equal(observation.method, "manual");
+    assert.equal(observation.state, "verify");
+    assert.equal(observation.checkedAt, undefined);
+    assert.equal(observation.attemptedAt, undefined);
+    assert.match(observation.url, /^https:\/\//u);
+    const card = page.locator(`#site-${id}`);
+    await card.getByRole("heading", { name: owner, exact: true }).waitFor();
+    await card.getByText("Требует сверки", { exact: true }).waitFor();
+    await card
+      .getByText("Карточка организации · Ручная сверка", { exact: true })
+      .waitFor();
+    assert.equal(
+      await card
+        .getByRole("link", { name: "Открыть для сверки", exact: true })
+        .getAttribute("href"),
+      observation.url
+    );
+  }
+
+  assert.equal(
+    await page
+      .getByText("Часть площадок не удалось проверить", { exact: true })
+      .count(),
+    Number(report.observations.some(({ state }) => state === "unavailable"))
+  );
+}
+
+async function verifyPartialDistribution(
+  page: Page,
+  api: string,
+  live: DistributionReport
+) {
+  const now = new Date();
+  const partial: DistributionReport = {
+    observations: live.observations.map((observation) => {
+      if (observation.type === "map") return observation;
+      const { id, owner, url, type, category, method } = observation;
+      const source = { id, owner, url, type, category, method };
+      return id === "midis-news"
+        ? {
+            ...source,
+            state: "confirmed",
+            checkedAt: now.toISOString(),
+            validUntil: new Date(now.getTime() + 86_400_000).toISOString(),
+            reason: "Рубрика новостей доступна.",
+            next: "Сверьте порядок подачи новости.",
+          }
+        : {
+            ...source,
+            state: "unavailable",
+            attemptedAt: now.toISOString(),
+            reason: "Источник недоступен для текущей проверки.",
+            next: "Откройте страницу вручную или повторите проверку позже.",
+          };
+    }),
+  };
+  await page.getByLabel("Аудитория", { exact: true }).selectOption("partners");
+  await page
+    .getByRole("button", { name: "Показать бриф", exact: true })
+    .click();
+  await page.getByRole("heading", { name: "Перед проверкой" }).waitFor();
+  await page.route(
+    api,
+    (route) =>
+      route.fulfill({
+        headers: { "Cache-Control": "private, no-store" },
+        json: partial,
+      }),
+    { times: 1 }
+  );
+  const report = await checkDistributionReport(page, api);
+  await verifyDistributionReport(page, report);
+  assert.equal(
+    await page.getByText("Подтверждено источником", { exact: true }).count(),
+    1
+  );
+  assert.equal(
+    await page.getByText("Источник недоступен", { exact: true }).count(),
+    2
+  );
+}
+
 async function verifyDistribution(
   browser: Browser,
   origin: string,
@@ -423,30 +611,9 @@ async function verifyDistribution(
       .count(),
     0
   );
-  await staff.page
-    .getByRole("button", { name: "Проверить площадки", exact: true })
-    .click();
-  await staff.page
-    .getByRole("heading", { name: "Площадки и источники" })
-    .waitFor({ timeout: 20_000 });
-  assert.equal(
-    await staff.page
-      .getByText("Подтверждено источником", { exact: true })
-      .count(),
-    3
-  );
-  assert.equal(
-    await staff.page
-      .getByText("Последняя успешная проверка", { exact: false })
-      .count(),
-    3
-  );
-  assert.equal(
-    await staff.page
-      .getByRole("link", { name: "Открыть для сверки", exact: true })
-      .count(),
-    2
-  );
+  const liveReport = await checkDistributionReport(staff.page, api);
+  await verifyDistributionReport(staff.page, liveReport);
+  await verifyPartialDistribution(staff.page, api, liveReport);
   await staff.page
     .getByLabel("Решение для МИДиС", { exact: true })
     .selectOption("choose");
@@ -522,7 +689,7 @@ export async function verifySignedDistributionAndEditor(
   try {
     await verifyDistribution(browser, origin, accounts);
     console.log(
-      "Браузер: сотрудник проверил три рубрики; автор и гость не получили доступ к вкладке и API."
+      "Браузер: сверены ответы трёх рубрик и частичный результат; новая аналитика доступна сотруднику."
     );
     await verifyManualDrafts(
       browser,
