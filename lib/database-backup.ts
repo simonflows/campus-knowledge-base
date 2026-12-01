@@ -338,7 +338,7 @@ function isDurable(table: TableName, item: ArchiveItem) {
   rowId(table, item);
   const key = (item.key as { S: string }).S;
   if (/^(draft#|revision#|deleted#|handoff#)/.test(key) || key === "quota#storage") return true;
-  if (/^(quota#day#|op#import-quota-|op#distribution-check-)/.test(key)) return true;
+  if (/^(quota#day#|op#import-quota-|op#distribution-(?:check|explain)-)/.test(key)) return true;
   if (/^(run#|op#|import-preview#)/.test(key) || key === "quota#active") return false;
   // Unknown record types require an explicit retention decision before archiving.
   invalid();

@@ -78,6 +78,7 @@ class Update:
         body = override_content(image, self.run, policy, frozen)
         if self.adds_workspace:
             body += f'      CAMPUS_EDITOR_WORKSPACE_ENABLED: "{str(not frozen).lower()}"\n'
+            body += f'      CAMPUS_DISTRIBUTION_AI_ENABLED: "{str(not frozen).lower()}"\n'
         return body
 
     def work(self, state):

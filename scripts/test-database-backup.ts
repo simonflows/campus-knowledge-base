@@ -247,6 +247,7 @@ test("a final freeze receipt blocks resurrection and preserves transfer receipts
     row("quota#storage", { bytes: { N: "8192" }, active: { N: "1" } }),
     row("quota#storage", { bytes: { N: "8192" } }, "!editor-workspace"),
     row("quota#day#today", { count: { N: "9" } }),
+    row("op#distribution-explain-2026-12-01", { count: { N: "4" } }),
     row("handoff#op#once", outcome), row("handoff#intent#once", outcome),
     row("run#interrupted", { temporary: { S: "transient context" } }),
   ];
@@ -274,9 +275,10 @@ test("a final freeze receipt blocks resurrection and preserves transfer receipts
   assert.equal(dest.writes.length, 0);
   await restoreDatabase({ ...options, archive: latest });
   const restored = dest.data.get("editor-workspace")!;
-  assert.equal(restored.length, 7);
+  assert.equal(restored.length, 8);
   assert(!JSON.stringify(restored).includes("private text") && !JSON.stringify(restored).includes("transient context"));
   assert(restored.some(item => item.key.S === "quota#day#today" && item.count.N === "9"));
+  assert(restored.some(item => item.key.S === "op#distribution-explain-2026-12-01" && item.count.N === "4"));
   assert(restored.some(item => item.key.S === "handoff#op#once"));
   rows[2].active = { N: "1" };
   const invalidQuota = await captureDatabase({ client: db.client, endpoint: sourceEndpoint });

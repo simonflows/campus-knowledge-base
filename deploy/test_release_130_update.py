@@ -58,6 +58,8 @@ class WorkspaceCutoverTests(unittest.TestCase):
         self.assertEqual((len(proof["baselineTableCounts"]), len(proof["frozenTableCounts"])), (11, 12))
         self.assertEqual(self.calls, ["--new-editor-workspace", "expanded-snapshot", "expanded-verify", "expanded-restore", "scripts/verify-workspace-storage.ts", "scripts/check-empty-workspace.ts"])
         self.assertIn('CAMPUS_EDITOR_WORKSPACE_ENABLED: "true"', (self.fixture.work / "image.override.yml").read_text())
+        self.assertIn('CAMPUS_DISTRIBUTION_AI_ENABLED: "true"', (self.fixture.work / "image.override.yml").read_text())
+        self.assertIn('CAMPUS_DISTRIBUTION_AI_ENABLED: "false"', self.update.override(self.update.base_image, "no", True))
 
     def test_failed_migration_can_reopen_the_previous_writer(self):
         self.failure = "--new-editor-workspace"
