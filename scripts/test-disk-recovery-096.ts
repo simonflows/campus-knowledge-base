@@ -10,7 +10,7 @@ import {
   createPendingDiskSync, diskRecoveryDue, DISK_RECOVERY_ACTIVE_MS, DISK_RECOVERY_FAILURE_MS,
   type DiskRegistry,
 } from "../lib/disk-sync";
-import { knowledgeSeedCards, UNIVERSITY_SUBFOLDERS, type KnowledgeCard } from "../lib/knowledge";
+import { knowledgeSeedCards, type KnowledgeCard } from "../lib/knowledge";
 import { universities } from "../lib/data";
 import { TableName } from "../lib/schema";
 import {
@@ -192,8 +192,13 @@ test("recovery writes an approved snapshot, retries a missing receipt alone, the
   assert.equal(first.title, head.title);
   assert.equal(first.diskSync?.status, "pending");
   assert.equal(mock.registries.size, 0);
-  for (const university of universities) for (const subfolder of UNIVERSITY_SUBFOLDERS) {
-    assert.ok(mock.folders.has(`app:/01_Вузы_резиденты/${university.shortName}/${subfolder.name}`));
+  // These names are the original export paths already used by existing Disk archives.
+  const archiveFolders = [
+    "Паспорт_и_спикеры", "Инфраструктура_и_лаборатории", "Продукты_и_проекты",
+    "Партнёры_и_соглашения", "Готовые_статьи",
+  ];
+  for (const university of universities) for (const folder of archiveFolders) {
+    assert.ok(mock.folders.has(`app:/01_Вузы_резиденты/${university.shortName}/${folder}`));
   }
   mock.reject(path => path.includes("_Подтверждённые_сводки"));
   assert.equal(await runDiskRecoveryPass(now + DISK_RECOVERY_FAILURE_MS + 1_000), 1);
