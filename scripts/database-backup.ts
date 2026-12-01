@@ -50,13 +50,13 @@ async function run(args: string[]) {
   if (
     operation === "snapshot" && flags.includes("--writers-stopped") &&
     new Set(flags).size === flags.length &&
-    flags.every((flag) => flag === "--writers-stopped" || flag === "--pre-0.9.5")
+    flags.length <= 2 && flags.every((flag) => ["--writers-stopped", "--pre-0.9.5", "--pre-1.3.0"].includes(flag))
   ) {
     const db = connection();
     try {
       const archive = await captureDatabase({
         ...db,
-        scope: flags.includes("--pre-0.9.5") ? "pre-0.9.5" : "current",
+        scope: flags.includes("--pre-0.9.5") ? "pre-0.9.5" : flags.includes("--pre-1.3.0") ? "pre-1.3.0" : "current",
       });
       await writeDatabaseArchive(archivePath, archive);
       status("saved", archive);

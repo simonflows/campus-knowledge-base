@@ -65,12 +65,13 @@ export async function isRuntimeStorageReady(): Promise<boolean> {
       // Share only the active probe. Wait for every sibling even on failure so
       // another caller cannot start a second batch while reads are still pending.
       const results = await Promise.allSettled(
-        TABLE_NAMES.map(async (TableName) =>
+        TABLE_NAMES.filter(name => name !== "editor-workspace" || process.env.CAMPUS_EDITOR_WORKSPACE_ENABLED === "true").map(async (TableName) =>
           docClient.send(
             new GetCommand({
               TableName,
-              Key: { id: "__campus_readiness__" },
-              ProjectionExpression: "id",
+              Key: Object.fromEntries(TABLE_SCHEMAS[TableName].keySchema.map(({ AttributeName }) => [AttributeName!, "__campus_readiness__"])),
+              ProjectionExpression: "#partition",
+              ExpressionAttributeNames: { "#partition": TABLE_SCHEMAS[TableName].keySchema[0].AttributeName! },
               ConsistentRead: true,
             }),
             { abortSignal: AbortSignal.timeout(2500) }

@@ -45,7 +45,7 @@ export class DatabaseBackupError extends Error {
   }
 }
 
-type ArchiveScope = "current" | "pre-0.9.5";
+type ArchiveScope = "current" | "pre-0.9.5" | "pre-1.3.0";
 type ArchiveValue =
   | { S: string }
   | { N: string }
@@ -85,7 +85,7 @@ const archivedTableSchema = z.strictObject({
 type ArchivedTableSchema = z.infer<typeof archivedTableSchema>;
 
 const archiveEnvelopeSchema = z.strictObject({
-  version: z.literal(1),
+  version: z.union([z.literal(1), z.literal(2)]),
   createdAt: z.iso.datetime({ precision: 3 }),
   scope: z.enum(["current", "pre-0.9.5"]),
   sourceSha256: digestSchema,
@@ -159,8 +159,11 @@ export function validateDatabaseEndpoint(endpoint: string) {
   return url.href.replace(/\/+$/, "");
 }
 
-function tableNames(scope: ArchiveScope) {
-  return TABLE_NAMES.filter((name) => scope === "current" || !PRE_095_EXCLUSIONS.has(name)).sort();
+function tableNames(scope: ArchiveScope, version: 1 | 2) {
+  return TABLE_NAMES.filter((name) =>
+    (name !== "editor-workspace" || version === 2) &&
+    (scope !== "pre-0.9.5" || !PRE_095_EXCLUSIONS.has(name))
+  ).sort();
 }
 
 function canonicalSchema(shape: ArchivedTableSchema): ArchivedTableSchema {
@@ -318,20 +321,31 @@ function decodeValue(value: ArchiveValue): AttributeValue {
   return value;
 }
 
-function rowId(item: ArchiveItem) {
-  if (
-    !Object.hasOwn(item, "id") || !("S" in item.id) ||
-    !item.id.S || Buffer.byteLength(item.id.S, "utf8") > 2048
-  ) {
-    invalid();
-  }
-  return item.id.S;
+function rowId(table: TableName, item: ArchiveItem) {
+  const keys = TABLE_SCHEMAS[table].keySchema.map(({ AttributeName, KeyType }) => {
+    const value = item[AttributeName!];
+    if (!value || !("S" in value) || !value.S ||
+        Buffer.byteLength(value.S, "utf8") > (KeyType === "RANGE" ? 1024 : 2048)) invalid();
+    return value.S;
+  });
+  return keys.length === 1 ? keys[0] : JSON.stringify(keys);
 }
 
-function checkTableItems(items: ArchiveItem[]) {
+function isDurable(table: TableName, item: ArchiveItem) {
+  if (table !== "editor-workspace") return true;
+  rowId(table, item);
+  const key = (item.key as { S: string }).S;
+  if (/^(draft#|revision#|deleted#|handoff#)/.test(key) || key === "quota#storage") return true;
+  if (/^(run#|op#|import-preview#|quota#day#)/.test(key) || key === "quota#active") return false;
+  // Unknown record types require an explicit retention decision before archiving.
+  invalid();
+}
+
+function checkTableItems(name: TableName, items: ArchiveItem[]) {
   let previous: string | undefined;
   for (const item of items) {
-    const id = rowId(item);
+    if (!isDurable(name, item)) invalid();
+    const id = rowId(name, item);
     if (previous !== undefined && order(previous, id) >= 0) invalid();
     previous = id;
   }
@@ -350,7 +364,8 @@ export function verifyDatabaseArchive(input: unknown): DatabaseArchive {
   const result = archiveEnvelopeSchema.safeParse(input);
   if (!result.success) invalid();
   const { tables: rawTables, sha256, ...metadata } = result.data;
-  const expectedNames = tableNames(metadata.scope);
+  if (metadata.version === 2 && metadata.scope !== "current") invalid();
+  const expectedNames = tableNames(metadata.scope, metadata.version);
   if (rawTables.length !== expectedNames.length) invalid();
   const budget = { rows: 0, bytes: 0 };
   const tables = rawTables.map((table, index): ArchivedTable => {
@@ -364,7 +379,7 @@ export function verifyDatabaseArchive(input: unknown): DatabaseArchive {
       addBudget(budget, item);
       return item;
     });
-    checkTableItems(items);
+    checkTableItems(name, items);
     const body = { name, schema: table.schema, count: table.count, items };
     if (checksum(body) !== table.sha256) invalid();
     return { ...body, sha256: table.sha256 };
@@ -387,8 +402,10 @@ async function describe(client: DynamoDBClient, name: string) {
 async function scan(
   client: DynamoDBClient,
   name: string,
+  table: TableName,
   budget: { rows: number; bytes: number },
   filter?: ScanFilter,
+  capture = false,
 ) {
   const items: ArchiveItem[] = [];
   const seenCursors = new Set<string>();
@@ -402,17 +419,18 @@ async function scan(
     }), commandOptions());
     for (const found of response.Items ?? []) {
       const item = encodeItem(found, true);
+      if (capture && !isDurable(table, item)) continue;
       addBudget(budget, item);
       items.push(item);
     }
     cursor = response.LastEvaluatedKey;
     if (!cursor || Object.keys(cursor).length === 0) break;
-    const id = rowId(encodeItem(cursor, true));
+    const id = rowId(table, encodeItem(cursor, true));
     if (seenCursors.has(id) || seenCursors.size >= MAX_PAGES) invalid();
     seenCursors.add(id);
   } while (true);
-  items.sort((a, b) => order(rowId(a), rowId(b)));
-  checkTableItems(items);
+  items.sort((a, b) => order(rowId(table, a), rowId(table, b)));
+  checkTableItems(table, items);
   return items;
 }
 
@@ -427,13 +445,15 @@ export async function captureDatabase({
   const cutoff = { N: String(Date.parse(createdAt) / 1000) };
   const tables: ArchivedTable[] = [];
   const budget = { rows: 0, bytes: 0 };
+  const version = scope === "current" ? 2 : 1;
   try {
+    if (version === 1 && await describe(client, "editor-workspace")) throw new DatabaseBackupError("source-schema");
     if (scope === "pre-0.9.5") {
       for (const name of PRE_095_EXCLUSIONS) {
         if (await describe(client, name)) throw new DatabaseBackupError("source-schema");
       }
     }
-    for (const name of tableNames(scope)) {
+    for (const name of tableNames(scope, version)) {
       const schema = observedSchema(await describe(client, name), name);
       if (checksum(schema) !== checksum(expectedSchema(name))) {
         throw new DatabaseBackupError("source-schema");
@@ -441,11 +461,11 @@ export async function captureDatabase({
       const ttlAttribute = TABLE_SCHEMAS[name].ttlAttribute;
       // TTL deletion is asynchronous. Preserve permanent and nonnumeric rows,
       // and compare numeric expiry with the same instant on every page.
-      const items = await scan(client, name, budget, ttlAttribute ? {
+      const items = await scan(client, name, name, budget, ttlAttribute ? {
         FilterExpression: "NOT (attribute_type(#expiresAt, :numberType) AND #expiresAt <= :cutoff)",
         ExpressionAttributeNames: { "#expiresAt": ttlAttribute },
         ExpressionAttributeValues: { ":numberType": { S: "N" }, ":cutoff": cutoff },
-      } : undefined);
+      } : undefined, true);
       const body = { name, schema, count: items.length, items };
       tables.push({ ...body, sha256: checksum(body) });
     }
@@ -453,7 +473,7 @@ export async function captureDatabase({
     if (error instanceof DatabaseBackupError) throw error;
     throw new DatabaseBackupError("source-read");
   }
-  const body: ArchiveBody = { version: 1, createdAt, scope, sourceSha256, tables };
+  const body: ArchiveBody = { version, createdAt, scope: scope === "pre-1.3.0" ? "current" : scope, sourceSha256, tables };
   return { ...body, sha256: checksum(body) };
 }
 
@@ -497,7 +517,7 @@ async function populateTarget(client: DynamoDBClient, tables: TargetTable[]) {
         TableName: name,
         Item: decodeItem(item),
         ConditionExpression: "attribute_not_exists(#id)",
-        ExpressionAttributeNames: { "#id": "id" },
+        ExpressionAttributeNames: { "#id": table.schema.keys[0].AttributeName },
       }), commandOptions());
     }
   }
@@ -513,6 +533,11 @@ export async function restoreDatabase({
   const separateDatabase = target.disasterRecovery === true && target.prefix === undefined
     && targetSha256 !== archive.sourceSha256;
   if (!explicitPrefix && !separateDatabase) throw new DatabaseBackupError("unsafe-target");
+  // Only an isolated restore can include personal data until deletions after the
+  // archive cutoff have been reconciled against an independent live ledger.
+  if (separateDatabase && archive.tables.some(t => t.name === "editor-workspace" && t.count > 0)) {
+    throw new DatabaseBackupError("unsafe-target");
+  }
   const tables = archive.tables.map((table) => ({ table, name: prefix + table.name }));
 
   try {
@@ -530,7 +555,7 @@ export async function restoreDatabase({
     const budget = { rows: 0, bytes: 0 };
     for (const { table, name } of tables) {
       const schema = observedSchema(await describe(client, name), table.name);
-      const items = await scan(client, name, budget);
+      const items = await scan(client, name, table.name, budget);
       const measured = { name: table.name, schema, count: items.length, items };
       if (checksum(measured) !== table.sha256) throw new DatabaseBackupError("target-verification");
     }

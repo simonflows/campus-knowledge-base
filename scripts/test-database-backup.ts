@@ -22,12 +22,12 @@ import {
   verifyDatabaseArchive,
   writeDatabaseArchive,
 } from "../lib/database-backup";
-import { TABLE_NAMES } from "../lib/schema";
+import { TABLE_NAMES, TABLE_SCHEMAS, type TableName } from "../lib/schema";
 
 const sourceEndpoint = "http://127.0.0.1:8000";
 const recoveryEndpoint = "http://127.0.0.2:8000";
 const targetPrefix = "qa095-backup-test-";
-const oldTableNames = new Set(["knowledge-card-versions", "workflow-records"]);
+const oldTableNames = new Set(["knowledge-card-versions", "workflow-records", "editor-workspace"]);
 const timestamp = new Date("2026-11-22T11:00:00.000Z");
 type Item = Record<string, AttributeValue>;
 
@@ -56,20 +56,21 @@ function database() {
           Table: {
             TableName: name,
             TableStatus: "ACTIVE",
-            KeySchema: [{ AttributeName: "id", KeyType: "HASH" }],
-            AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }],
+            KeySchema: TABLE_SCHEMAS[name.replace(targetPrefix, "") as TableName].keySchema,
+            AttributeDefinitions: TABLE_SCHEMAS[name.replace(targetPrefix, "") as TableName].attributeDefinitions,
           },
         };
       }
       if (command instanceof ScanCommand) {
         const name = command.input.TableName!;
         const rows = data.get(name)!;
-        const after = command.input.ExclusiveStartKey?.id?.S;
+        const keyOf = (item: Item) => Object.fromEntries(TABLE_SCHEMAS[name.replace(targetPrefix, "") as TableName].keySchema.map(k => [k.AttributeName!, item[k.AttributeName!]]));
+        const after = command.input.ExclusiveStartKey && JSON.stringify(command.input.ExclusiveStartKey);
         reads.push({ table: name, consistent: command.input.ConsistentRead, after });
-        const start = after ? rows.findIndex((row) => row.id.S === after) + 1 : 0;
+        const start = after ? rows.findIndex((row) => JSON.stringify(keyOf(row)) === after) + 1 : 0;
         return {
           Items: rows.slice(start, start + 1),
-          LastEvaluatedKey: rows.length > start + 1 ? { id: rows[start].id } : undefined,
+          LastEvaluatedKey: rows.length > start + 1 ? keyOf(rows[start]) : undefined,
         };
       }
       if (command instanceof CreateTableCommand) {
@@ -84,7 +85,7 @@ function database() {
       if (command instanceof PutItemCommand) {
         writes.push("put");
         assert.equal(command.input.ConditionExpression, "attribute_not_exists(#id)");
-        assert.deepEqual(command.input.ExpressionAttributeNames, { "#id": "id" });
+        assert.deepEqual(command.input.ExpressionAttributeNames, { "#id": command.input.TableName!.endsWith("editor-workspace") ? "ownerId" : "id" });
         data.get(command.input.TableName!)!.push(command.input.Item!);
         return {};
       }
@@ -196,6 +197,30 @@ test("unprefixed recovery requires explicit authorization and a different empty 
   dest.data.clear();
   await restoreDatabase({ ...options, target: { disasterRecovery: true } });
   assert.equal(dest.data.get("knowledge-cards")?.length, 2);
+});
+
+test("workspace archive separates owners, drops transient material and restores near the pilot quota", async () => {
+  const db = source();
+  const payload = "материал".repeat(8192);
+  const rows: Item[] = [];
+  for (const ownerId of ["fixture-a", "fixture-b"]) {
+    for (let i = 0; i < 32; i++) rows.push({
+      ownerId: { S: ownerId }, key: { S: "revision#shared#" + i }, text: { S: payload },
+    });
+    for (const key of ["draft#shared", "deleted#old", "handoff#sent", "quota#storage", "import-preview#secret", "run#one", "op#retry", "quota#active", "quota#day#today"]) {
+      rows.push({ ownerId: { S: ownerId }, key: { S: key } });
+    }
+  }
+  db.data.set("editor-workspace", rows);
+  const archive = await captureDatabase({ client: db.client, endpoint: sourceEndpoint });
+  const table = archive.tables.find(t => t.name === "editor-workspace")!;
+  assert.equal(archive.version, 2);
+  assert.equal(table.count, 72);
+  assert(Buffer.byteLength(JSON.stringify(table.items)) > 7 * 1024 * 1024);
+  assert(!JSON.stringify(table.items).includes("preview#secret"));
+  await restoreDatabase({ client: db.client, endpoint: sourceEndpoint, target: { prefix: targetPrefix }, archive });
+  assert.equal(db.data.get(targetPrefix + table.name)?.length, 72);
+  await assert.rejects(restoreDatabase({ client: db.client, endpoint: recoveryEndpoint, target: { disasterRecovery: true }, archive }), { code: "unsafe-target" });
 });
 
 test("archive storage is exclusive and restricts the mode on POSIX", async () => {

@@ -140,6 +140,11 @@ async function main() {
   const healthy = await ready();
   assert.equal(healthy.status, 200);
   assert.match(healthy.headers.get("Cache-Control") || "", /no-store/);
+  const baseline = TABLE_NAMES.filter(name => name !== TableName.EDITOR_WORKSPACE);
+  assert.deepEqual([...new Set(probed)].sort(), baseline.sort());
+  process.env.CAMPUS_EDITOR_WORKSPACE_ENABLED = "true";
+  probed.length = 0;
+  assert.equal((await ready()).status, 200);
   assert.deepEqual([...new Set(probed)].sort(), [...TABLE_NAMES].sort());
   for (const table of TABLE_NAMES) {
     unavailable = table;

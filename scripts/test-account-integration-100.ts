@@ -197,7 +197,7 @@ async function verifyArchive(client: DynamoDBClient, endpoint: string, id: strin
 
   const archive = verifyDatabaseArchive(await captureDatabase({ client, endpoint, timestamp }));
   assert.equal(archive.createdAt, timestamp.toISOString());
-  assert.equal(archive.tables.length, 11);
+  assert.equal(archive.tables.length, 12);
   assert.deepEqual(archive.tables.map(table => table.name), [...TABLE_NAMES].sort());
   for (const table of archive.tables) {
     if (ttlTables.some(name => name === table.name)) continue;

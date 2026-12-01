@@ -9,6 +9,7 @@ const tables = Object.freeze([
   "account-identities",
   "account-rate-limits",
   "account-sessions",
+  "editor-workspace",
   "editorial-documents",
   "editorial-revisions",
   "information-requests",
@@ -179,20 +180,21 @@ const enums = {
   ReturnValuesOnConditionCheckFailure: ["NONE", "ALL_OLD"],
 };
 
-function normalize(input) {
+function normalize(input, table = input.TableName) {
   return Object.fromEntries(
     Object.entries(input).map(([name, value]) => {
       if (attributeMaps.has(name)) {
         const normalized = attributes(value);
         requireValid(Object.keys(normalized).length > 0);
         if (["Key", "Item", "ExclusiveStartKey"].includes(name)) {
-          requireValid(
-            typeof normalized.id?.S === "string" &&
-              Buffer.byteLength(normalized.id.S, "utf8") > 0 &&
-              Buffer.byteLength(normalized.id.S, "utf8") <= 2048
-          );
+          const keys = table === "editor-workspace" ? ["ownerId", "key"] : ["id"];
+          for (const key of keys) {
+            const text = normalized[key]?.S;
+            requireValid(typeof text === "string" && text.length > 0 &&
+              Buffer.byteLength(text, "utf8") <= (key === "key" ? 1024 : 2048));
+          }
           if (name !== "Item")
-            requireValid(Object.keys(normalized).length === 1);
+            requireValid(Object.keys(normalized).length === keys.length);
         } else {
           requireValid(
             Object.keys(normalized).every((key) => /^:[A-Za-z0-9_]+$/.test(key))
@@ -314,7 +316,7 @@ function translate(scope, operation, value) {
             const action = oneAction(item, ["PutRequest", "DeleteRequest"]);
             const field = action === "PutRequest" ? "Item" : "Key";
             return {
-              [action]: normalize(fields(item[action], field, [field])),
+              [action]: normalize(fields(item[action], field, [field]), name),
             };
           }),
         ];
@@ -324,7 +326,7 @@ function translate(scope, operation, value) {
       size += keys.length;
       return [
         scoped,
-        { ...normalize(opts), Keys: keys.map((Key) => normalize({ Key }).Key) },
+        { ...normalize(opts), Keys: keys.map((Key) => normalize({ Key }, name).Key) },
       ];
     });
     requireValid(size <= (writing ? 25 : 100));
