@@ -503,7 +503,7 @@ async function preflightTarget(client: DynamoDBClient, prefix: string, tables: T
   }
 }
 
-async function populateTarget(client: DynamoDBClient, tables: TargetTable[], restoreTtl: boolean) {
+async function populateTarget(client: DynamoDBClient, tables: TargetTable[]) {
   for (const { table, name } of tables) {
     await client.send(new CreateTableCommand({
       TableName: name,
@@ -513,16 +513,6 @@ async function populateTarget(client: DynamoDBClient, tables: TargetTable[], res
       BillingMode: "PAY_PER_REQUEST",
     }), commandOptions());
     await waitUntilTableExists({ client, maxWaitTime: 120 }, { TableName: name });
-    const ttl = TABLE_SCHEMAS[table.name].ttlAttribute;
-    if (restoreTtl && ttl) {
-      await client.send(new UpdateTimeToLiveCommand({
-        TableName: name, TimeToLiveSpecification: { AttributeName: ttl, Enabled: true },
-      }), commandOptions());
-      const observed = (await client.send(new DescribeTimeToLiveCommand({ TableName: name }), commandOptions())).TimeToLiveDescription;
-      if (observed?.AttributeName !== ttl || !["ENABLING", "ENABLED"].includes(observed.TimeToLiveStatus ?? "")) {
-        throw new DatabaseBackupError("target-verification");
-      }
-    }
   }
   for (const { table, name } of tables) {
     for (const item of table.items) {
@@ -619,7 +609,7 @@ export async function restoreDatabase({
   if (!explicitPrefix && !separateDatabase) throw new DatabaseBackupError("unsafe-target");
   // The trusted digest comes from a separately retained final freeze receipt.
   // Without that receipt a historical private snapshot stays quarantined.
-  if (separateDatabase && archive.tables.some(t => t.name === "editor-workspace" && t.count > 0)) {
+  if (separateDatabase && archive.version === 2) {
     verifyWorkspaceRecovery(archive, target.finalSnapshotSha256 ?? "");
   }
   const tables = archive.tables.map((table) => ({ table, name: prefix + table.name }));
@@ -631,7 +621,7 @@ export async function restoreDatabase({
     throw new DatabaseBackupError("target-read");
   }
   try {
-    await populateTarget(client, tables, archive.version === 2);
+    await populateTarget(client, tables);
   } catch {
     throw new DatabaseBackupError("target-write");
   }
@@ -642,6 +632,19 @@ export async function restoreDatabase({
       const items = await scan(client, name, table.name, budget);
       const measured = { name: table.name, schema, count: items.length, items };
       if (checksum(measured) !== table.sha256) throw new DatabaseBackupError("target-verification");
+    }
+    // The target stays isolated until verified. A provider may immediately remove
+    // expired rows once TTL is enabled, so verify all rows before activating it.
+    for (const { table, name } of tables) {
+      const ttl = TABLE_SCHEMAS[table.name].ttlAttribute;
+      if (archive.version !== 2 || !ttl) continue;
+      await client.send(new UpdateTimeToLiveCommand({
+        TableName: name, TimeToLiveSpecification: { AttributeName: ttl, Enabled: true },
+      }), commandOptions());
+      const observed = (await client.send(new DescribeTimeToLiveCommand({ TableName: name }), commandOptions())).TimeToLiveDescription;
+      if (observed?.AttributeName !== ttl || !["ENABLING", "ENABLED"].includes(observed.TimeToLiveStatus ?? "")) {
+        throw new DatabaseBackupError("target-verification");
+      }
     }
   } catch {
     throw new DatabaseBackupError("target-verification");

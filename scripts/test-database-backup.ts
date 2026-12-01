@@ -94,6 +94,7 @@ function database() {
       }
       if (command instanceof PutItemCommand) {
         writes.push("put");
+        assert.ok(!ttls.has(command.input.TableName!), "TTL must remain inactive until the restored rows pass the checksum");
         assert.equal(command.input.ConditionExpression, "attribute_not_exists(#id)");
         assert.deepEqual(command.input.ExpressionAttributeNames, { "#id": command.input.TableName!.endsWith("editor-workspace") ? "ownerId" : "id" });
         data.get(command.input.TableName!)!.push(command.input.Item!);
@@ -193,6 +194,8 @@ test("unprefixed recovery requires explicit authorization and a different empty 
   const archive = await captureDatabase({ client: source().client, endpoint: sourceEndpoint });
   const dest = database();
   const options = { client: dest.client, endpoint: recoveryEndpoint, archive };
+  const recovery = { disasterRecovery: true, finalSnapshotSha256: archive.sha256 };
+  await assert.rejects(restoreDatabase({ ...options, target: { disasterRecovery: true } }), { code: "unsafe-target" });
   await assert.rejects(restoreDatabase({ ...options, target: {} }), { code: "unsafe-target" });
   await assert.rejects(
     restoreDatabase({ ...options, endpoint: sourceEndpoint + "/", target: { disasterRecovery: true } }),
@@ -200,12 +203,12 @@ test("unprefixed recovery requires explicit authorization and a different empty 
   );
   dest.data.set("unrelated-table", []);
   await assert.rejects(
-    restoreDatabase({ ...options, target: { disasterRecovery: true } }),
+    restoreDatabase({ ...options, target: recovery }),
     { code: "target-not-empty" },
   );
   assert.deepEqual(dest.writes, []);
   dest.data.clear();
-  await restoreDatabase({ ...options, target: { disasterRecovery: true } });
+  await restoreDatabase({ ...options, target: recovery });
   assert.equal(dest.data.get("knowledge-cards")?.length, 2);
 });
 
