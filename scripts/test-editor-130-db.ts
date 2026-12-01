@@ -25,6 +25,9 @@ import {
   workspaceGet,
   workspaceOperation,
   workspacePut,
+  workspaceQuery,
+  workspaceTable,
+  workspaceTransact,
 } from "../lib/editor-workspace-store";
 import { runCreateSchema } from "../lib/validation/editor-workspace";
 import { requireFixtureDatabase } from "./qa-fixture";
@@ -67,11 +70,17 @@ const simulatedCatalog: EditorCatalog = {
           label: "Вуз",
           text: "ЮУрГУ",
         },
+      {
+        id: "f4",
+        field: "verifiedFacts.0",
+        label: "Объём обучения",
+        text: "Занятия: 8 ед., 2027 год, план",
+      },
         {
           id: "f4",
           field: "readinessStage",
           label: "Стадия",
-          text: "Прототипирование",
+          text: "Прототип",
         },
       ],
     },
@@ -79,6 +88,443 @@ const simulatedCatalog: EditorCatalog = {
 };
 const hasStatus = (status: number) => (error: unknown) =>
   error instanceof WorkspaceError && error.status === status;
+
+test("DynamoDB: retry a manual draft after restore without transient receipts", async () => {
+  await requireFixtureDatabase();
+  const user = actor("author");
+  const input = {
+    idempotencyKey: op("manual-create"),
+    type: "post" as const,
+    data: {
+      title: "Исходный заголовок",
+      channel: "ВКонтакте",
+      text: "Черновик",
+    },
+  };
+  const operation = (request = input) =>
+    workspaceOperation(user.id, "draft:create:manual", request);
+  const original = await createWorkspaceDraft(user, input, operation());
+  const patch = {
+    idempotencyKey: op("patch"),
+    revision: 1,
+    data: { ...input.data, title: "Новый заголовок" },
+  };
+  await updateWorkspaceDraft(
+    user,
+    original.id,
+    patch,
+    workspaceOperation(user.id, "draft:patch", patch)
+  );
+  const dropTransientReceipts = async () => {
+    const receipts = await workspaceQuery(user.id, "op#");
+    if (receipts.items.length)
+      await workspaceTransact(
+        receipts.items.map(({ ownerId, key }) => ({
+          Delete: { TableName: workspaceTable, Key: { ownerId, key } },
+        }))
+      );
+  };
+  await dropTransientReceipts();
+  const replay = await createWorkspaceDraft(user, input, operation());
+  assert.deepEqual(replay, original);
+  assert.equal((await listWorkspaceDrafts(user)).items.length, 1);
+  await dropTransientReceipts();
+  const altered = { ...input, data: { ...input.data, text: "Другой запрос" } };
+  await assert.rejects(
+    createWorkspaceDraft(user, altered, operation(altered)),
+    hasStatus(409)
+  );
+  await deleteWorkspaceDraft(
+    user,
+    original.id,
+    2,
+    workspaceOperation(user.id, "draft:delete", {
+      idempotencyKey: op("delete"),
+    })
+  );
+  await dropTransientReceipts();
+  await assert.rejects(
+    createWorkspaceDraft(user, input, operation()),
+    hasStatus(404)
+  );
+  assert.equal((await listWorkspaceDrafts(user)).items.length, 0);
+});
+
+const runToResult = async (
+  service: ReturnType<typeof createEditorRunService>,
+  user: SessionUser,
+  input: Parameters<typeof service.start>[1]
+) => {
+  let run = await service.start(user, input);
+  for (let step = 0; step < 4 && run.state === "pending"; step++)
+    run = await service.advance(
+      user,
+      run.runId,
+      {
+        runRevision: run.runRevision,
+        idempotencyKey: op("advance"),
+      },
+      new AbortController().signal
+    );
+  return run;
+};
+
+test("DynamoDB: use a seventh source found and opened by tools, then invalidate it when the version changes", async () => {
+  await requireFixtureDatabase();
+  const stage = {
+    id: "f1",
+    field: "readinessStage",
+    label: "Стадия готовности",
+    text: "Прототип",
+  };
+  const [discovered] = projectEditorSources([
+    {
+      id: "s7",
+      cardId: "fixture-seventh",
+      versionId: "v1",
+      title: "Опытная модель",
+      type: "project",
+      href: "/knowledge?card=fixture-seventh",
+      constraints: [],
+      facts: [stage],
+    },
+  ]);
+  let catalog: EditorCatalog = {
+    cards: [],
+    universities: new Map(),
+    sources: [
+      ...Array.from({ length: 6 }, (_value, index) => ({
+        ...discovered,
+        cardId: "initial-" + index,
+        title: "Сводка " + index,
+        facts: [],
+      })),
+      discovered,
+    ],
+  };
+  const user = actor("author");
+  const service = createEditorRunService({
+    configured: () => true,
+    catalog: async () => catalog,
+    sourceGuards: async () => [],
+    transport: async (messages) => {
+      const read = messages.find(
+        (message) => message.role === "tool" && message.tool_call_id === "read"
+      );
+      if (read?.role === "tool") {
+        const [fact] = JSON.parse(read.content);
+        return {
+          kind: "result",
+          data: {
+            picks: [{ evidenceId: fact.evidenceId, quote: fact.quote }],
+            layout: "facts_first",
+            gaps: [],
+          },
+          usage: modelUsage,
+        };
+      }
+      const search = messages.find(
+        (message) =>
+          message.role === "tool" && message.tool_call_id === "search"
+      );
+      if (search?.role === "tool") {
+        const [{ cardId, versionId }] = JSON.parse(search.content);
+        return {
+          kind: "tools",
+          calls: [
+            {
+              id: "read",
+              name: "read_source",
+              args: { cardId, versionId, fields: ["readinessStage"] },
+            },
+          ],
+          usage: modelUsage,
+        };
+      }
+      return {
+        kind: "tools",
+        calls: [
+          { id: "search", name: "search_sources", args: { query: "Прототип" } },
+        ],
+        usage: modelUsage,
+      };
+    },
+  });
+  const run = await runToResult(
+    service,
+    user,
+    runCreateSchema.parse({
+      skill: "post",
+      brief: "Сводка",
+      allowModel: true,
+      idempotencyKey: op("start"),
+    })
+  );
+  assert.equal(run.state, "ready");
+  assert.ok(
+    run.result?.evidence.some(
+      (item) => item.cardId === "fixture-seventh" && item.quote === "Прототип"
+    )
+  );
+  catalog = {
+    ...catalog,
+    sources: catalog.sources.filter(
+      (source) => source.cardId !== "fixture-seventh"
+    ),
+  };
+  assert.equal((await service.read(user, run.runId)).state, "needs_input");
+  await assert.rejects(
+    service.resultForSaving(user, run.runId, run.runRevision),
+    hasStatus(409)
+  );
+});
+
+test("DynamoDB: explain adapts post, video scenes and an approved block without copying unsupported material", async () => {
+  await requireFixtureDatabase();
+  const [source] = projectEditorSources([
+    {
+      id: "s1",
+      cardId: "adapt-project",
+      versionId: "v1",
+      title: "Учебный симулятор",
+      type: "project",
+      href: "/knowledge?card=adapt-project",
+      constraints: [],
+      facts: [
+        {
+          id: "f1",
+          field: "readinessStage",
+          label: "Стадия готовности",
+          text: "Прототип",
+        },
+        {
+          id: "f2",
+          field: "initiatorUniversityId",
+          label: "Вуз-инициатор",
+          text: "МИДиС",
+        },
+        {
+          id: "f3",
+          field: "participantUniversityIds.0",
+          label: "Вуз-участник",
+          text: "ЮУрГУ",
+        },
+      ],
+    },
+  ]);
+  const actorOwner = actor("author");
+  const catalog = { cards: [], universities: new Map(), sources: [source] };
+  const publisher = createEditorRunService({
+    configured: () => true,
+    catalog: async () => catalog,
+    material: async (user, input) =>
+      input.approvedBlock
+        ? {
+            kind: "article_block",
+            text: "Учебный симулятор. Занятия: 8 ед., 2027 год, план. Уже выпустили 777 специалистов.",
+          }
+        : (await import("../lib/editor-agent-tools")).resolveEditorMaterial(
+            user,
+            input
+          ),
+    sourceGuards: async () => [],
+    transport: async () => ({
+      kind: "result",
+      data: {
+        picks: [
+          {
+            evidenceId: source.facts[0].evidenceId,
+            quote: "Прототип",
+            statement: "Уже выпустили 777 специалистов.",
+          },
+        ],
+        layout: "status_first",
+        gaps: [],
+      },
+      usage: modelUsage,
+    }),
+  });
+  const post = {
+    type: "post" as const,
+    data: {
+      title: "Учебный симулятор",
+      channel: "ВКонтакте",
+      text: "Учебный симулятор. Занятия: 8 ед., 2027 год, план. Уже выпустили 777 специалистов.",
+    },
+  };
+  const video = {
+    type: "video_script" as const,
+    data: {
+      title: "Учебный симулятор",
+      durationSeconds: 30,
+      scenes: [
+        {
+          startSeconds: 0,
+          endSeconds: 10,
+          shot: "Кадр из учебной аудитории",
+          line: "Занятия: 8 ед., 2027 год, план. Уже выпустили 777 специалистов.",
+          caption: "777 специалистов",
+        },
+        {
+          startSeconds: 12,
+          endSeconds: 28,
+          shot: "Вид на класс",
+          line: "Неподтверждённая дата",
+          caption: "Тайный план",
+        },
+      ],
+    },
+  };
+  for (const draft of [post, video, null]) {
+    const saved =
+      draft &&
+      (await createWorkspaceDraft(
+        actorOwner,
+        draft,
+        workspaceOperation(actorOwner.id, "draft:create", {
+          idempotencyKey: op("create"),
+        })
+      ));
+    const base = {
+      skill: "explain",
+      brief: "Учебный симулятор",
+      allowModel: true,
+      sources: [{ cardId: source.cardId, versionId: source.versionId }],
+      ...(saved
+        ? { workingMaterial: { draftId: saved.id, revision: saved.revision } }
+        : {
+            approvedBlock: {
+              articleId: "fixture-article",
+              revisionId: "v1",
+              chunkIds: ["fixture-block"],
+            },
+          }),
+    };
+    const outputs = [];
+    for (const audience of ["Абитуриенты", "Преподаватели"]) {
+      const run = await runToResult(
+        publisher,
+        actorOwner,
+        runCreateSchema.parse({
+          ...base,
+          audience,
+          idempotencyKey: op("explain"),
+        })
+      );
+      assert.equal(run.state, "ready");
+      const output = run.result!;
+      assert.match(JSON.stringify(output.data), /Прототип/u);
+      assert.match(JSON.stringify(output.data), /8 ед\., 2027 год, план/u);
+      assert.doesNotMatch(JSON.stringify(output), /777|Тайный план/u);
+      assert.match(JSON.stringify(output.evidence), /МИДиС.*ЮУрГУ/u);
+      if (draft?.type === "video_script") {
+        assert.equal(output.type, "video_script");
+        assert.equal(output.data.durationSeconds, 30);
+        assert.deepEqual(
+          output.data.scenes.map(({ startSeconds, endSeconds }) => [
+            startSeconds,
+            endSeconds,
+          ]),
+          [
+            [0, 10],
+            [12, 28],
+          ]
+        );
+        assert.ok(
+          output.data.scenes.every(
+            ({ line, caption }) => line.length && caption.length
+          )
+        );
+      } else {
+        assert.equal(output.type, "explain");
+        assert.ok(output.data.glossary.length);
+      }
+      outputs.push(output.data);
+    }
+    assert.notDeepEqual(outputs[0], outputs[1]);
+  }
+});
+
+test("DynamoDB: provider messages exclude unclassified approved fields and raw user notes", async () => {
+  await requireFixtureDatabase();
+  const [source] = projectEditorSources([
+    {
+      id: "s1",
+      cardId: "approved-fixture",
+      versionId: "v1",
+      title: "Доклад Анны Ивановой",
+      type: "project",
+      href: "/knowledge?card=approved-fixture",
+      constraints: [],
+      facts: [
+        {
+          id: "f1",
+          field: "title",
+          label: "Название",
+          text: "Доклад Анны Ивановой",
+        },
+        {
+          id: "f2",
+          field: "referenceDescription",
+          label: "Утверждённое описание",
+          text: "Служебное. Анна Иванова",
+        },
+        {
+          id: "f3",
+          field: "readinessStage",
+          label: "Стадия готовности",
+          text: "Прототип",
+        },
+        {
+          id: "f4",
+          field: "verifiedFacts.0",
+          label: "Инициатива Ивана Петрова",
+          text: "Служебная группа: 8 ед., 2027 год, план",
+        },
+      ],
+    },
+  ]);
+  const wire: string[] = [];
+  const service = createEditorRunService({
+    configured: () => true,
+    catalog: async () => ({
+      cards: [],
+      universities: new Map(),
+      sources: [source],
+    }),
+    transport: async (messages, tools) => {
+      wire.push(JSON.stringify({ messages, tools }));
+      return {
+        kind: "result",
+        data: {
+          picks: [
+            { evidenceId: source.facts[2].evidenceId, quote: "Прототип" },
+          ],
+          layout: "facts_first",
+          gaps: [],
+        },
+        usage: modelUsage,
+      };
+    },
+  });
+  const run = await runToResult(
+    service,
+    actor("author"),
+    runCreateSchema.parse({
+      skill: "post",
+      brief: "Рабочая заметка: Сергей Сидоров",
+      allowModel: true,
+      sources: [{ cardId: source.cardId, versionId: source.versionId }],
+      idempotencyKey: op("privacy"),
+    })
+  );
+  assert.equal(run.state, "ready");
+  assert.match(wire.join("\n"), /Прототип/u);
+  assert.doesNotMatch(
+    wire.join("\n"),
+    /Иванов|Петров|Сидоров|Служебн|referenceDescription|verifiedFacts/u
+  );
+});
 
 test("DynamoDB: author-only versions, idempotency, concurrent edits, tombstone and bounded cleanup", async () => {
   await requireFixtureDatabase();
@@ -179,7 +625,10 @@ test("DynamoDB: serialized tool cycle, receipt replay, source version changes an
     material: async () => null,
     transport: async (messages, tools) => {
       calls++;
-      if (calls === 1)
+      if (calls === 1) {
+        const prompt = messages.find(({ role }) => role === "user");
+        assert.ok(prompt?.role === "user");
+        const [{ cardId, versionId }] = JSON.parse(prompt.content).sources;
         return {
           kind: "tools",
           usage: modelUsage,
@@ -188,20 +637,23 @@ test("DynamoDB: serialized tool cycle, receipt replay, source version changes an
               id: "fixture-source",
               name: "read_source",
               args: {
-                cardId: "fixture-joint",
-                versionId: "fixture-v1",
-                fields: ["title", "readinessStage"],
+                cardId,
+                versionId,
+                fields: ["readinessStage"],
               },
             },
           ],
         };
+      }
       assert.ok(
         messages.some(
           (message) =>
             message.role === "tool" && message.tool_call_id === "fixture-source"
         )
       );
-      const proof = simulatedCatalog.sources[0].facts[0];
+      const proof = simulatedCatalog.sources[0].facts.find(
+        ({ fieldPath }) => fieldPath === "readinessStage"
+      )!;
       if (calls === 3) assert.equal(tools.length, 0);
       return {
         kind: "result",
@@ -328,7 +780,9 @@ test("DynamoDB: strong final model, Retry-After, exact final step retry and stab
   const user = actor("university_owner");
   let now = Date.now();
   const seen: EditorModel[] = [];
-  const proof = simulatedCatalog.sources[0].facts[0];
+  const proof = simulatedCatalog.sources[0].facts.find(
+    ({ fieldPath }) => fieldPath === "readinessStage"
+  )!;
   const service = createEditorRunService({
     now: () => now,
     configured: () => true,

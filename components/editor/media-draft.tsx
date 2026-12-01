@@ -27,6 +27,7 @@ import type {
 import { MaterialFields } from "./media-material-fields";
 import {
   materialText,
+  proposalForWorkingMaterial,
   validateMaterial,
   type Material,
 } from "./media-material";
@@ -155,11 +156,17 @@ export function MediaDraft({
   onImprove: (draft: EditorDraftDto) => void;
 }) {
   const request = useWorkspaceRequest();
-  const [material, setMaterial] = useState(seed?.material);
+  const [material, setMaterial] = useState(
+    seed?.run?.workingMaterial ? undefined : seed?.material
+  );
   const [baseline, setBaseline] = useState(seed?.material);
   const [draft, setDraft] = useState<EditorDraftDto>();
   const [selectedVersion, setSelectedVersion] = useState<number>();
   const [historyData, setHistoryData] = useState<EditorDraftDto>();
+  const [comparison, setComparison] = useState<{
+    original: Material;
+    stale: boolean;
+  }>();
   const [importDraft, setImportDraft] = useState<string>();
   const [conflict, setConflict] = useState<EditorDraftDto>();
   const [busy, setBusy] = useState(false);
@@ -172,7 +179,11 @@ export function MediaDraft({
   const heading = useRef<HTMLHeadingElement>(null);
   const initialId = requested?.id;
   const initialRevision = requested?.revision;
-  const pendingLoad = Boolean(initialId && !material && !issue && !importDraft);
+  const working = seed?.run?.workingMaterial;
+  const proposed = seed?.material;
+  const pendingLoad = Boolean(
+    (initialId || working) && !material && !issue && !importDraft
+  );
   const historical = selectedVersion !== undefined;
   const dirty =
     !historical &&
@@ -223,6 +234,38 @@ export function MediaDraft({
       });
     return () => controller.abort();
   }, [initialId, initialRevision, request, retry]);
+
+  useEffect(() => {
+    if (!working || !proposed) return;
+    const controller = new AbortController();
+    const init = { signal: controller.signal };
+    const path = routeFor(working.draftId);
+    void mediaRequest<EditorDraftDto>(request, path, init)
+      .then(async (latest) => {
+        const stale = latest.revision !== working.revision;
+        const basis = stale
+          ? await mediaRequest<EditorDraftDto>(
+              request,
+              `${path}?revision=${working.revision}`,
+              init
+            )
+          : latest;
+        const original = currentDraft(basis);
+        const suggestion =
+          original && proposalForWorkingMaterial(original, proposed);
+        if (!original || !suggestion)
+          throw new Error(
+            "Предложение не соответствует формату сохранённого черновика."
+          );
+        if (controller.signal.aborted) return;
+        setComparison({ original, stale });
+        setMaterial(suggestion);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setIssue(error.message);
+      });
+    return () => controller.abort();
+  }, [proposed, request, retry, working]);
 
   const openVersion = async (version?: number) => {
     if (!draft) return;
@@ -396,12 +439,19 @@ export function MediaDraft({
 
   const apply = async () => {
     const run = seed?.run;
-    const working = run?.workingMaterial;
-    if (!run?.result || !working || !canWrite) return;
-    if (JSON.stringify(run.result.data) !== JSON.stringify(material?.data)) {
-      setIssue(
-        "Для применения восстановите текст предложения. Изменённый вариант можно скопировать."
-      );
+    if (
+      !run?.result ||
+      !working ||
+      !canWrite ||
+      !material ||
+      !comparison ||
+      comparison.stale ||
+      busy
+    )
+      return;
+    const validated = validateMaterial(material);
+    if (!validated.success) {
+      setIssue("Структура предлагаемой редакции не прошла проверку.");
       return;
     }
     setBusy(true);
@@ -413,18 +463,18 @@ export function MediaDraft({
         routeFor(working.draftId),
         {
           revision: working.revision,
-          data: run.result.data,
+          data: validated.data,
           runId: run.runId,
           runRevision: run.runRevision,
         },
         "PATCH"
       );
-      const appliedData = material?.data;
-      if (!appliedData) return;
-      const saved = await loadAfterSave(receipt, appliedData);
+      const saved = await loadAfterSave(receipt, validated.data);
       accept(saved.item);
       setStatus("Предложение применено");
     } catch (error) {
+      if (error instanceof MediaRequestError && error.status === 409)
+        setComparison({ ...comparison, stale: true });
       setIssue(
         error instanceof Error
           ? error.message
@@ -494,18 +544,21 @@ export function MediaDraft({
           aria-label="Открываем черновик"
         />
       )}
-      {importDraft && <AppLink
-        href={`/knowledge/import?draft=${encodeURIComponent(importDraft)}`}
-        className={styles.textLink}
-      >
-        Открыть заготовку в разборе документа <ArrowUpRight size={16} aria-hidden="true" />
-      </AppLink>}
+      {importDraft && (
+        <AppLink
+          href={`/knowledge/import?draft=${encodeURIComponent(importDraft)}`}
+          className={styles.textLink}
+        >
+          Открыть заготовку в разборе документа{" "}
+          <ArrowUpRight size={16} aria-hidden="true" />
+        </AppLink>
+      )}
       {issue && (
         <p role="alert" className={styles.error}>
           {issue}
         </p>
       )}
-      {issue && !material && requested && (
+      {issue && !material && (requested || working) && (
         <Button
           variant="outline"
           type="button"
@@ -519,13 +572,50 @@ export function MediaDraft({
       )}
       {material && (
         <div className={styles.stack}>
+          {workingProposal && comparison && working && (
+            <section
+              className={styles.bases}
+              aria-labelledby="compare-media-editions"
+            >
+              <h3 id="compare-media-editions">Сравнение редакций</h3>
+              {comparison.stale && (
+                <p role="status">
+                  Рабочая редакция изменилась. Откройте свежий черновик или
+                  скопируйте предложение.
+                </p>
+              )}
+              <div className={styles.pair}>
+                <label className={styles.field}>
+                  <span>Сохранённая редакция {working.revision}</span>
+                    <Textarea
+                      aria-label={`Сохранённая редакция ${working.revision}`}
+                    readOnly
+                    rows={8}
+                    value={materialText(comparison.original)}
+                  />
+                </label>
+                <label className={styles.field}>
+                  <span>Предлагаемая редакция</span>
+                    <Textarea aria-label="Предлагаемая редакция" readOnly rows={8} value={text} />
+                </label>
+              </div>
+              {comparison.stale && (
+                <AppLink
+                  href={`/editor?draft=${encodeURIComponent(working.draftId)}`}
+                  className={styles.textLink}
+                >
+                  Открыть текущую редакцию
+                </AppLink>
+              )}
+            </section>
+          )}
           {draft && draft.history.length > 0 && (
             <div className={styles.historyLinks}>
               <History size={16} aria-hidden="true" />
               <label>
                 <span>Редакция</span>
                 <select
-                aria-label="Редакция"
+                  aria-label="Редакция"
                   value={selectedVersion ?? ""}
                   disabled={busy || (dirty && !historical)}
                   onChange={(event) => {
@@ -546,19 +636,21 @@ export function MediaDraft({
               </label>
             </div>
           )}
-          <fieldset
-            className={styles.stack}
-            disabled={!canWrite || busy || historical || workingProposal}
-            aria-label="Поля черновика"
-          >
-            <MaterialFields
-              material={material}
-              onChange={(next) => {
-                setMaterial(next);
-                setStatus("");
-              }}
-            />
-          </fieldset>
+          {!workingProposal && (
+            <fieldset
+              className={styles.stack}
+              disabled={!canWrite || busy || historical || workingProposal}
+              aria-label="Поля черновика"
+            >
+              <MaterialFields
+                material={material}
+                onChange={(next) => {
+                  setMaterial(next);
+                  setStatus("");
+                }}
+              />
+            </fieldset>
+          )}
           <div className={styles.actions}>
             {canWrite &&
               !historical &&
@@ -566,7 +658,7 @@ export function MediaDraft({
                 <Button
                   type="button"
                   onClick={() => void apply()}
-                  disabled={busy}
+                  disabled={busy || !comparison || comparison.stale}
                 >
                   Применить предложение
                 </Button>
@@ -596,12 +688,25 @@ export function MediaDraft({
             >
               <ArrowDownToLine aria-hidden="true" /> Скачать .txt
             </Button>
-          {draft && !historical && !dirty && distributionAvailable && (
-            <Button type="button" variant="outline" nativeButton={false}
-              render={<AppLink href={distributionHref({ kind: "draft", id: draft.id, revision: String(draft.revision) })} />}>
-              <Compass data-icon="inline-start" aria-hidden="true" /> Где рассказать
-            </Button>
-          )}
+            {draft && !historical && !dirty && distributionAvailable && (
+              <Button
+                type="button"
+                variant="outline"
+                nativeButton={false}
+                render={
+                  <AppLink
+                    href={distributionHref({
+                      kind: "draft",
+                      id: draft.id,
+                      revision: String(draft.revision),
+                    })}
+                  />
+                }
+              >
+                <Compass data-icon="inline-start" aria-hidden="true" /> Где
+                рассказать
+              </Button>
+            )}
             {canWrite &&
               draft &&
               !historical &&
@@ -613,7 +718,7 @@ export function MediaDraft({
                   variant="ghost"
                   onClick={() => onImprove(draft)}
                 >
-                  Уточнить с редактором
+                  Объяснить для другой аудитории
                 </Button>
               )}
           </div>

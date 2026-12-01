@@ -45,6 +45,7 @@ const publicIdentity = {
 export const distributionOrganizations = publicIdentity;
 export type DistributionOrganization = keyof typeof distributionOrganizations;
 export type DistributionGoal = keyof typeof distributionGoals;
+export type DistributionAudience = keyof typeof distributionAudiences;
 
 const referenceId = z.string().regex(/^[A-Za-z0-9._:-]{1,160}$/);
 export const distributionBasisSchema = z.strictObject({
@@ -55,14 +56,24 @@ export const distributionBasisSchema = z.strictObject({
 export const distributionSelectionSchema = distributionBasisSchema.partial({
   revision: true,
 });
-export const distributionRequestSchema = z.strictObject({
-  action: z.enum(["preview", "check"]),
-  basis: distributionBasisSchema,
-  organization: z.enum(["midis", "susu"]),
-  goal: z.enum(["announce", "results", "research", "partners"]),
-  audience: z.enum(["students", "colleagues", "partners", "city"]),
-  provider: z.enum(["none", "yandex", "2gis"]).default("none"),
-});
+export const distributionRequestSchema = z
+  .strictObject({
+    action: z.enum(["preview", "check", "explain"]),
+    basis: distributionBasisSchema,
+    organization: z.enum(["midis", "susu"]),
+    goal: z.enum(["announce", "results", "research", "partners"]),
+    audience: z.enum(["students", "colleagues", "partners", "city"]),
+    provider: z.enum(["none", "yandex", "2gis"]).default("none"),
+    explanationToken: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/u)
+      .max(2048)
+      .optional(),
+  })
+  .refine(
+    ({ action, explanationToken }) =>
+      (action === "explain") === Boolean(explanationToken)
+  );
 export type DistributionBasis = z.infer<typeof distributionBasisSchema>;
 export type DistributionSelection = z.infer<typeof distributionSelectionSchema>;
 export type DistributionRequest = z.infer<typeof distributionRequestSchema>;
@@ -85,9 +96,13 @@ export type DistributionObservation = {
   owner: string;
   url: string;
   type: "news" | "map";
+  category?: "university" | "partner";
   method: "page" | "api" | "manual";
   state: "confirmed" | "not_found" | "unavailable" | "verify" | "conflict";
   reason: string;
+  relevance?: string;
+  matchedTopic?: boolean;
+  matchesAudience?: boolean;
   next: string;
   audience?: string;
   checkedAt?: string;
@@ -101,7 +116,11 @@ export type DistributionPreview = {
   providerConfigured: boolean;
   pages: { owner: string; url: string }[];
 };
-export type DistributionReport = { observations: DistributionObservation[] };
+export type DistributionReport = {
+  observations: DistributionObservation[];
+  explanationToken?: string;
+};
+export type DistributionExplanation = { items: { id: string; text: string }[] };
 
 export function distributionHref({
   kind,

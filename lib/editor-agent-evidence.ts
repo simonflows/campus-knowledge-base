@@ -5,7 +5,13 @@ import {
   checkEditorialEvidence,
   isSafeEditorialOutput,
 } from "./editorial-evidence";
-import type { KnowledgeCard } from "./knowledge";
+import { universities } from "./data";
+import {
+  CONTOURS,
+  placementStatusLabels,
+  READINESS_STAGES,
+  type KnowledgeCard,
+} from "./knowledge";
 import type {
   EditorEvidence,
   EditorResult,
@@ -37,6 +43,49 @@ export type EditorProjectedSource = EditorSourceSummary & {
     text: string;
   }[];
 };
+
+const universityNames = new Set(universities.map(({ shortName }) => shortName));
+const titleNames = new Set(
+  universities.flatMap(({ shortName, fullName }) => [
+    shortName,
+    fullName,
+    `Паспорт вуза: ${shortName}`,
+  ])
+);
+const publicValues: Record<string, { label: string; values: Set<string> }> = {
+  title: { label: "Название", values: titleNames },
+  initiatorUniversityId: { label: "Вуз-инициатор", values: universityNames },
+  participantUniversityIds: { label: "Вуз-участник", values: universityNames },
+  universityId: { label: "Вуз", values: universityNames },
+  readinessStage: {
+    label: "Стадия готовности",
+    values: new Set(READINESS_STAGES),
+  },
+  placementStatus: {
+    label: "Статус размещения",
+    values: new Set(Object.values(placementStatusLabels)),
+  },
+  contour: { label: "Контур", values: new Set(CONTOURS) },
+};
+
+/** Approval permits local use. Only static public values may be copied into an AI request. */
+export function projectEditorModelSource(
+  source: EditorProjectedSource
+): EditorProjectedSource {
+  const facts = source.facts.flatMap((fact) => {
+    const field = /^participantUniversityIds\.\d+$/u.test(fact.fieldPath)
+      ? "participantUniversityIds"
+      : fact.fieldPath;
+    if (!Object.hasOwn(publicValues, field)) return [];
+    const { label, values } = publicValues[field];
+    return values.has(fact.text) ? [{ ...fact, label }] : [];
+  });
+  return {
+    ...source,
+    title: facts.find(({ fieldPath }) => fieldPath === "title")?.text ?? "",
+    facts,
+  };
+}
 function evidenceId(
   cardId: string,
   versionId: string,
@@ -143,9 +192,12 @@ export function completeProjectEvidence(
         item.cardId === initial.cardId &&
         (item.fieldPath === "title" || participantField.test(item.fieldPath))
     );
-    if (verified.size + mandatory.length > 24) continue;
+    const required = new Map(
+      [...mandatory, initial].map((item) => [item.evidenceId, item])
+    );
+    if (verified.size + required.size > 24) continue;
     included.add(initial.cardId);
-    for (const item of mandatory) verified.set(item.evidenceId, item);
+    for (const item of required.values()) verified.set(item.evidenceId, item);
   }
   for (const item of chosen) {
     if (verified.size >= 24) break;

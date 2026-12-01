@@ -115,3 +115,18 @@ export function materialText(material: Material): string {
 export function validateMaterial(material: Material) {
   return draftDataSchemas[material.type].safeParse(material.data);
 }
+
+export function proposalForWorkingMaterial(
+  original: Material,
+  proposed: Material
+): Material | null {
+  if (original.type === "post" && proposed.type === "explain") {
+    return {
+      type: "post",
+      data: { ...original.data, text: proposed.data.text },
+    };
+  }
+  if (original.type === "video_script" && proposed.type === "video_script")
+    return proposed;
+  return null;
+}

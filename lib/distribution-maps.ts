@@ -274,8 +274,12 @@ export async function checkDistributionMap(
       next: "Откройте для сверки. Сравните название, город и адрес с официальными сведениями организации.",
     };
   try {
-    const candidates = await load(provider, organization, key, signal);
-    signal.throwIfAborted();
+    const providerSignal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(4_500),
+    ]);
+    const candidates = await load(provider, organization, key, providerSignal);
+    providerSignal.throwIfAborted();
     const matches = compareMapCandidates(
       { ...target, aliases: [target.shortName, ...target.aliases] },
       candidates

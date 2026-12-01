@@ -153,3 +153,15 @@ test("the Editor exports a scene's actual text, roles and time interval", async 
     "Точный текст\nпоста"
   );
 });
+
+test("an explain suggestion becomes a complete post payload for comparison and applying", async () => {
+  const { proposalForWorkingMaterial } = await import("../components/editor/media-material");
+  assert.deepEqual(proposalForWorkingMaterial(
+    { type: "post", data: { title: "Заголовок автора", channel: "Telegram", text: "Старая редакция" } },
+    { type: "explain", data: { title: "Вариант для абитуриентов", text: "Предлагаемый текст", glossary: [] } }
+  ), { type: "post", data: { title: "Заголовок автора", channel: "Telegram", text: "Предлагаемый текст" } });
+  assert.equal(proposalForWorkingMaterial(
+    { type: "video_script", data: { title: "Ролик", durationSeconds: 30, scenes: [] } },
+    { type: "explain", data: { title: "Вариант", text: "Обычный текст", glossary: [] } }
+  ), null);
+});

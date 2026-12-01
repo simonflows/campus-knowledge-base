@@ -35,6 +35,7 @@ import type {
 } from "@/lib/editor-workspace-types";
 import {
   MediaBrief,
+  type ApprovedBlock,
   type SourceLink,
   type WorkingMaterial,
 } from "./media-brief";
@@ -49,12 +50,19 @@ type Props = {
   canWrite: boolean;
   distributionAvailable: boolean;
   resumeRunId?: string;
+  approvedBlock?: ApprovedBlock;
   document?: { id: string; revision?: number };
   source?: SourceLink;
 };
 type TaskPanel =
   | { kind: "choose" }
-  | { kind: "brief"; type: MaterialType; working?: WorkingMaterial; resume?: EditorRunDto }
+  | {
+      kind: "brief";
+      type: MaterialType;
+      working?: WorkingMaterial;
+      resume?: EditorRunDto;
+      approved?: ApprovedBlock;
+    }
   | {
       kind: "draft";
       seed?: DraftSeed;
@@ -165,6 +173,7 @@ export function MediaWorkspace({
   canWrite,
   distributionAvailable,
   resumeRunId,
+  approvedBlock,
   document,
   source,
 }: Props) {
@@ -175,7 +184,9 @@ export function MediaWorkspace({
   const [panel, setPanel] = useState<TaskPanel>(() =>
     document && signedIn
       ? { kind: "draft", requested: document, key: 0 }
-      : { kind: "choose" }
+      : approvedBlock
+        ? { kind: "brief", type: "explain", approved: approvedBlock }
+        : { kind: "choose" }
   );
   const [section, setSection] = useState<"tasks" | "history">("tasks");
   const [dirty, setDirty] = useState(false);
@@ -233,21 +244,36 @@ export function MediaWorkspace({
   useEffect(() => {
     if (!authorized || !resumeRunId) return;
     const controller = new AbortController();
-    void mediaRequest<EditorRunDto>(request, `/api/editor/agent/runs/${encodeURIComponent(resumeRunId)}`, { signal: controller.signal })
+    void mediaRequest<EditorRunDto>(
+      request,
+      `/api/editor/agent/runs/${encodeURIComponent(resumeRunId)}`,
+      { signal: controller.signal }
+    )
       .then((run) => {
         if (controller.signal.aborted) return;
         if (run.skill === "article") {
-          setResumeIssue("Этот запуск относится к статье. Откройте редактор статей.");
+          setResumeIssue(
+            "Этот запуск относится к статье. Откройте редактор статей."
+          );
           return;
         }
-        setPanel({ kind: "brief", type: run.skill, working: run.workingMaterial, resume: run });
+        setPanel({
+          kind: "brief",
+          type: run.skill,
+          working: run.workingMaterial,
+          resume: run,
+          approved: approvedBlock,
+        });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setResumeIssue("Запуск недоступен. Выберите задачу заново.");
+        if (!controller.signal.aborted)
+          setResumeIssue("Запуск недоступен. Выберите задачу заново.");
       })
-      .finally(() => { if (!controller.signal.aborted) setResuming(false); });
+      .finally(() => {
+        if (!controller.signal.aborted) setResuming(false);
+      });
     return () => controller.abort();
-  }, [authorized, request, resumeRunId]);
+  }, [approvedBlock, authorized, request, resumeRunId]);
 
   const more = async () => {
     if (!drafts?.cursor) return;
@@ -396,10 +422,22 @@ export function MediaWorkspace({
           className={styles.primary}
           aria-label="Рабочее место редактора"
         >
-          {!ended && resuming && <Skeleton className="mb-3 h-12 w-full" aria-label="Открываем запуск" />}
-          {!ended && resumeIssue && <p className={styles.error} role="status">{resumeIssue}</p>}
+          {!ended && resuming && (
+            <Skeleton
+              className="mb-3 h-12 w-full"
+              aria-label="Открываем запуск"
+            />
+          )}
+          {!ended && resumeIssue && (
+            <p className={styles.error} role="status">
+              {resumeIssue}
+            </p>
+          )}
           <div
-            hidden={section !== "tasks" || (!ended && (resuming || panel.kind !== "choose"))}
+            hidden={
+              section !== "tasks" ||
+              (!ended && (resuming || panel.kind !== "choose"))
+            }
             className={styles.panel}
           >
             <section aria-labelledby="media-choose-heading">
@@ -465,9 +503,23 @@ export function MediaWorkspace({
                   authorized={authorized}
                   resume={panel.resume}
                   workingMaterial={panel.working}
-                  onRunId={(runId) => replaceAddress(new URLSearchParams({
-                    run: runId, ...(source && { source: source.card, ...(source.version && { version: source.version }) }),
-                  }).toString())}
+                  approvedBlock={panel.approved}
+                  onRunId={(runId) =>
+                    replaceAddress(
+                      new URLSearchParams({
+                        run: runId,
+                        ...(source && {
+                          source: source.card,
+                          ...(source.version && { version: source.version }),
+                        }),
+                        ...(panel.approved && {
+                          blockArticle: panel.approved.articleId,
+                          blockVersion: panel.approved.revisionId,
+                          block: panel.approved.chunkIds[0],
+                        }),
+                      }).toString()
+                    )
+                  }
                   onBack={(filled) =>
                     filled ? setDiscard({ run: back }) : back()
                   }
@@ -493,7 +545,7 @@ export function MediaWorkspace({
                     if (draft.type !== "knowledge_candidate")
                       setPanel({
                         kind: "brief",
-                        type: draft.type,
+                        type: "explain",
                         working: {
                           draftId: draft.id,
                           revision: draft.revision,

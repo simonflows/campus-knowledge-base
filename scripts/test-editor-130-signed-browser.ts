@@ -45,10 +45,29 @@ async function verifyCopy(page: Page, expected: RegExp) {
     .getByRole("button", { name: "Копировать текст", exact: true })
     .click();
   await page.getByText("Текст скопирован", { exact: true }).first().waitFor();
-  assert.match(
-    await page.evaluate(() => navigator.clipboard.readText()),
-    expected
-  );
+  const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(clipboard.replace(/\r\n/gu, "\n"), expected);
+}
+
+async function verifyAppliedExplanation(page: Page, draftUrl: string, revision: number, original: RegExp, adapted: RegExp) {
+  await page.getByRole("button", { name: "Объяснить для другой аудитории", exact: true }).click();
+  await page.getByLabel("Аудитория", { exact: true }).fill("Абитуриенты");
+  await page.getByRole("checkbox", { name: /Виртуальный тренажёр травмпункта/ }).check();
+  await page.getByRole("checkbox", { name: /Разрешаю передать параметры задачи/ }).check();
+  await page.getByRole("button", { name: "Подготовить черновик", exact: true }).click();
+  await page.getByRole("button", { name: "Открыть результат", exact: true }).click();
+  await page.getByRole("heading", { name: "Сравнение редакций", exact: true }).waitFor();
+  const before = page.getByRole("textbox", { name: `Сохранённая редакция ${revision}` });
+  const after = page.getByRole("textbox", { name: "Предлагаемая редакция", exact: true });
+  assert.match(await before.inputValue(), original);
+  assert.match(await after.inputValue(), adapted);
+  const id = new URL(draftUrl).searchParams.get("draft");
+  const current = await page.request.get(new URL("/api/editor/private-drafts/" + id, draftUrl).toString());
+  assert.equal((await current.json()).revision, revision, "comparing a proposal must not save it");
+  await page.getByRole("button", { name: "Применить предложение", exact: true }).click();
+  await page.getByRole("status").filter({ hasText: "Предложение применено" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("draft"), id);
+  await page.getByText(`Личный материал · редакция ${revision + 1}`, { exact: true }).waitFor();
 }
 
 async function verifyManualDrafts(
@@ -111,6 +130,9 @@ async function verifyManualDrafts(
     .getByText("Личный материал · редакция 1", { exact: true })
     .waitFor();
   await verifyCopy(page, /^Личный текст для проверки$/u);
+  await page.getByLabel("Редакция", { exact: true }).selectOption("");
+  await page.getByText("Личный материал · редакция 2", { exact: true }).waitFor();
+  await verifyAppliedExplanation(page, post, 2, /Вторая редакция/u, /МИДиС|ЮУГМУ/u);
 
   await openChoice(page, origin, /Сценарий ролика/);
   await page.getByLabel("Тема", { exact: true }).fill(videoTitle);
@@ -142,15 +164,10 @@ async function verifyManualDrafts(
     /0–5 с\nКадр: Лаборатория\nРеплика: Совместная разработка МИДиС и ЮУГМУ\.\nТитр: Два вуза/u
   );
 
-  await page.evaluate(() => {
-    Object.defineProperty(navigator.clipboard, "writeText", {
-      value: () =>
-        Promise.reject(
-          new DOMException("Test permission denial", "NotAllowedError")
-        ),
-      configurable: true,
-    });
-  });
+  await page.evaluate(`Object.defineProperty(navigator.clipboard, "writeText", {
+    value: () => Promise.reject(new DOMException("Test permission denial", "NotAllowedError")),
+    configurable: true
+  })`);
   await page
     .getByRole("button", { name: "Копировать текст", exact: true })
     .click();
@@ -168,6 +185,7 @@ async function verifyManualDrafts(
     await fallback.inputValue(),
     /Совместная разработка МИДиС и ЮУГМУ/u
   );
+  await verifyAppliedExplanation(page, video, 1, /Совместная разработка МИДиС и ЮУГМУ/u, /0–5 с\nКадр: Лаборатория/u);
   await context.close();
 
   const outsider = await openAs(browser, origin, other);
@@ -196,9 +214,15 @@ async function verifyDistribution(
   const url = origin + "/analytics?tab=distribution";
   const api = origin + "/api/analytics/distribution";
   const staff = await openAs(browser, origin, auth.staff);
-  await staff.page.goto(origin + "/editor?run=" + encodeURIComponent(auth.staffResumeId));
-  await staff.page.getByRole("button", { name: "Продолжить подготовку", exact: true }).click();
-  await staff.page.getByRole("button", { name: "Открыть результат", exact: true }).waitFor();
+  await staff.page.goto(
+    origin + "/editor?run=" + encodeURIComponent(auth.staffResumeId)
+  );
+  await staff.page
+    .getByRole("button", { name: "Продолжить подготовку", exact: true })
+    .click();
+  await staff.page
+    .getByRole("button", { name: "Открыть результат", exact: true })
+    .waitFor();
   await staff.page.goto(origin + "/knowledge?card=university-midis");
   await staff.page
     .getByRole("link", { name: "Где рассказать", exact: true })
@@ -242,13 +266,13 @@ async function verifyDistribution(
     await staff.page
       .getByText("Подтверждено источником", { exact: true })
       .count(),
-    2
+    3
   );
   assert.equal(
     await staff.page
       .getByText("Последняя успешная проверка", { exact: false })
       .count(),
-    2
+    3
   );
   assert.equal(
     await staff.page
@@ -277,10 +301,13 @@ async function verifyDistribution(
   await independent.page
     .getByRole("heading", { name: "Сводная аналитика", exact: true })
     .waitFor();
-  const normalAnalytics = await independent.page.request.post(origin + "/api/analytics", {
-    headers: { Origin: origin },
-    data: { query: "Проекты МИДиС", useAi: false },
-  });
+  const normalAnalytics = await independent.page.request.post(
+    origin + "/api/analytics",
+    {
+      headers: { Origin: origin },
+      data: { query: "Проекты МИДиС", useAi: false },
+    }
+  );
   assert.equal(normalAnalytics.status(), 200);
   assert.equal(
     await independent.page

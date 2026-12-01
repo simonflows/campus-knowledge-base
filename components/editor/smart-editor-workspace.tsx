@@ -2334,6 +2334,7 @@ function EditorSession({
           busy={busy}
           onImport={canWork ? importArchive : undefined}
           onUseBlock={canWork ? (reference) => void chooseArticleBlock(reference) : undefined}
+          explainAvailable={Boolean(canWork && showWorkspaceLink)}
         />
       </div>
     </div>

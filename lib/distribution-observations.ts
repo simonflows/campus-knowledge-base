@@ -1,5 +1,6 @@
 import {
   distributionOrganizations,
+  type DistributionAudience,
   type DistributionGoal,
   type DistributionObservation,
   type DistributionOrganization,
@@ -44,6 +45,24 @@ export const distributionPages = [
     terms: "https://www.susu.ru/ru/news/all",
     reviewBy: "2027-03-01",
   },
+  {
+    id: "suur-cci-news",
+    organization: "partner",
+    owner: "Южно-Уральская ТПП",
+    url: "https://tpp74.ru/deystvite2/cp/",
+    fetchUrl: "https://tpp74.ru/deystvite2/cp/",
+    selector:
+      /<a\b[^>]{0,800}\bhref=["'](?:https:\/\/tpp74\.ru)?\/deystvite2\/cp\/index\.php\?ELEMENT_ID=\d{1,12}["'][^>]{0,800}>[\s\S]{0,1800}?<\/a\s*>/giu,
+    itemPath: /^\/deystvite2\/cp\/index\.php$/u,
+    allowedFields: [
+      "рубрика",
+      "публичная ссылка на новость",
+      "дата",
+      "тематическая категория",
+    ],
+    terms: "https://tpp74.ru/deystvite2/",
+    reviewBy: "2027-03-01",
+  },
 ] as const;
 const goalSignals: Record<DistributionGoal, RegExp> = {
   announce:
@@ -74,6 +93,8 @@ function analyzePage(
   const rubric =
     /<h1\b[^>]{0,800}>[\s\S]{0,160}?Новости\b/iu.test(markup) ||
     /<h1\b[^>]{0,800}>\s*Новости/iu.test(markup) ||
+    (page.organization === "partner" &&
+      /<title>Новости членов палаты/iu.test(markup)) ||
     (page.organization === "susu" && markup.includes("view-id-news_by_month"));
   const items = [];
   for (const match of markup.matchAll(page.selector)) {
@@ -92,6 +113,11 @@ function analyzePage(
       !page.itemPath.test(url.pathname)
     )
       continue;
+    const partnerItem =
+      page.organization === "partner"
+        ? url.searchParams.get("ELEMENT_ID")
+        : null;
+    if (page.organization === "partner" && !partnerItem) continue;
     const neighbor =
       page.organization === "midis"
         ? markup
@@ -103,24 +129,43 @@ function analyzePage(
               /<a\b[^>]{0,800}\bclass=["'][^"']*\bevents__item-link\b/iu,
               1
             )[0]
-        : "";
+        : page.organization === "partner"
+          ? markup
+              .slice(
+                match.index + match[0].length,
+                match.index + match[0].length + 500
+              )
+              .split(
+                /<a\b[^>]{0,300}\/deystvite2\/cp\/index\.php\?ELEMENT_ID=/iu,
+                1
+              )[0]
+          : "";
     const shownDay =
       match[0].match(/\bdatetime=["'](20\d\d-\d\d-\d\d)/iu)?.[1] ??
       neighbor.match(
         /<time\b[^>]{0,180}\bclass=["'][^"']*\bevents__item-time\b[^"']*["'][^>]{0,180}\bdatetime=["'](20\d\d-\d\d-\d\d)/iu
       )?.[1];
+    const partnerDay =
+      page.organization === "partner"
+        ? neighbor.match(/\b(\d{2})\.(\d{2})\.(20\d\d)\b/u)
+        : undefined;
     const pathDay =
       page.organization === "susu"
         ? url.pathname
             .slice("/ru/news/".length, "/ru/news/".length + 10)
             .replaceAll("/", "-")
-        : undefined;
+        : partnerDay
+          ? `${partnerDay[3]}-${partnerDay[2]}-${partnerDay[1]}`
+          : undefined;
     const text = (match[0] + neighbor)
       .replace(/<[^<>]*>/gu, " ")
       .replace(/\s+/gu, " ")
       .slice(0, 280);
     items.push({
-      url: url.origin + url.pathname,
+      url:
+        url.origin +
+        url.pathname +
+        (partnerItem ? `?ELEMENT_ID=${partnerItem}` : ""),
       publishedOn: explicitDay(shownDay ?? pathDay),
       relevant: goalSignals[goal].test(text),
     });
@@ -150,12 +195,16 @@ export async function checkDistributionPages(
   {
     now = () => new Date(),
     load = loadPage,
+    audience = "city",
+    sourceTimeoutMs = 4_500,
   }: {
     now?: () => Date;
     load?: (url: string, signal: AbortSignal) => Promise<string>;
+    audience?: DistributionAudience;
+    sourceTimeoutMs?: number;
   } = {}
 ): Promise<DistributionObservation[]> {
-  return Promise.all(
+  const observations = await Promise.all(
     distributionPages.map(async (page): Promise<DistributionObservation> => {
       const start = now();
       const source = {
@@ -163,6 +212,7 @@ export async function checkDistributionPages(
         owner: page.owner,
         url: page.url,
         type: "news",
+        category: page.organization === "partner" ? "partner" : "university",
         method: "page",
       } as const;
       if (start.toISOString().slice(0, 10) > page.reviewBy)
@@ -174,8 +224,12 @@ export async function checkDistributionPages(
           next: "Откройте рубрику для ручной сверки.",
         };
       try {
-        const html = await load(page.url, signal);
-        signal.throwIfAborted();
+        const individualSignal = AbortSignal.any([
+          signal,
+          AbortSignal.timeout(sourceTimeoutMs),
+        ]);
+        const html = await load(page.url, individualSignal);
+        individualSignal.throwIfAborted();
         const { rubric, example } = analyzePage(page, html, goal);
         const checkedAt = now();
         const base = {
@@ -193,18 +247,35 @@ export async function checkDistributionPages(
             next: "Проверьте раздел вручную.",
           };
         const selected = page.organization === organization;
+        const partner = page.organization === "partner";
+        const matchesAudience = partner
+          ? audience === "partners"
+          : audience !== "partners";
         return {
           ...base,
           state: "confirmed",
-          reason: !selected
-            ? `Открытая рубрика другого вуза. Связь материала с ${distributionOrganizations[organization].shortName} нужно уточнить.`
-            : example?.relevant
-              ? "В рубрике найден опубликованный пример выбранной темы."
-              : "Рубрика новостей доступна. Подходящий пример выбранной темы не найден среди проверенного.",
-          audience: "Студенты, сотрудники и читатели сайта вуза",
-          next: selected
-            ? "Сверьте формат и порядок подачи новости с пресс-службой вуза."
-            : "Уточните участие этого вуза и редакционный порядок до обращения.",
+          reason: example?.relevant
+            ? "В рубрике найден опубликованный пример выбранной темы."
+            : "Рубрика новостей доступна. Подходящий пример выбранной темы не найден среди проверенного.",
+          relevance: partner
+            ? matchesAudience
+              ? "Рубрика ориентирована на деловых партнёров и членов палаты."
+              : "Рубрика ориентирована на деловую аудиторию."
+            : selected
+              ? matchesAudience
+                ? "Рубрика своего вуза доступна выбранной аудитории."
+                : "Рубрика своего вуза может служить дополнительной площадкой для партнёров."
+              : `Рубрика другого вуза. Уточните связь материала с ${distributionOrganizations[organization].shortName}.`,
+          matchedTopic: Boolean(example?.relevant),
+          matchesAudience,
+          audience: partner
+            ? "Предприятия региона и члены палаты"
+            : "Студенты, сотрудники и читатели сайта вуза",
+          next: partner
+            ? "Сверьте принадлежность к палате и условия передачи материала с её редакцией."
+            : selected
+              ? "Сверьте формат и порядок подачи новости с пресс-службой вуза."
+              : "Уточните участие этого вуза и редакционный порядок до обращения.",
           example: example && {
             url: example.url,
             publishedOn: example.publishedOn,
@@ -222,4 +293,10 @@ export async function checkDistributionPages(
       }
     })
   );
+  const weight = (entry: DistributionObservation) =>
+    Number(entry.state === "confirmed") * 8 +
+    Number(Boolean(entry.matchesAudience)) * 4 +
+    Number(Boolean(entry.matchedTopic)) * 2 +
+    Number(entry.id === `${organization}-news`);
+  return observations.sort((first, second) => weight(second) - weight(first));
 }

@@ -4,6 +4,12 @@ import { verifySameOrigin } from "@/lib/auth-server";
 import { JsonBodyError, readBoundedJson } from "@/lib/http-json";
 import { getStorageMode } from "@/lib/db";
 import {
+  distributionAiConfigured,
+  explainDistribution,
+  readDistributionExplanation,
+  sealDistributionExplanation,
+} from "@/lib/distribution-ai";
+import {
   distributionOptions,
   resolveDistributionBasis,
 } from "@/lib/distribution-access";
@@ -16,6 +22,7 @@ import {
   distributionRequestSchema,
   type DistributionPreview,
   type DistributionReport,
+  type DistributionExplanation,
 } from "@/lib/distribution-contract";
 import {
   checkDistributionMap,
@@ -105,7 +112,7 @@ export async function POST(request: Request) {
       { error: "Выберите публичную организацию, аудиторию и цель." },
       400
     );
-  const { action, basis, organization, goal, provider } = parsed.data;
+  const { action, basis, organization, goal, audience, provider } = parsed.data;
   try {
     if ((await getStorageMode()) !== "dynamodb") return unavailable();
     const current = await resolveDistributionBasis(session.user, basis);
@@ -128,26 +135,64 @@ export async function POST(request: Request) {
       request.signal,
       AbortSignal.timeout(12_000),
     ]);
-    const [news, yandex, gis] = await withDistributionBudget(
-      session.user.id,
-      signal,
-      () =>
-        Promise.all([
-          checkDistributionPages(organization, goal, signal),
-          checkDistributionMap(
-            "yandex",
-            provider === "yandex",
-            organization,
-            signal
+    let output: DistributionReport | DistributionExplanation | undefined;
+    if (action === "explain") {
+      if (!distributionAiConfigured())
+        return json({ error: "Объяснение ИИ сейчас недоступно." }, 503);
+      const publicSignals = readDistributionExplanation(
+        parsed.data,
+        session.user.id
+      );
+      if (!publicSignals)
+        return json(
+          {
+            error:
+              "Проверьте площадки заново, чтобы объяснить свежие наблюдения.",
+          },
+          409
+        );
+      output = await withDistributionBudget(
+        session.user.id,
+        signal,
+        () =>
+          explainDistribution({ goal, audience }, publicSignals, signal).catch(
+            () => undefined
           ),
-          checkDistributionMap(
-            "2gis",
-            provider === "2gis",
-            organization,
-            signal
+        "explain"
+      );
+    } else {
+      const [news, yandex, gis] = await withDistributionBudget(
+        session.user.id,
+        signal,
+        () =>
+          Promise.all([
+            checkDistributionPages(organization, goal, signal, { audience }),
+            checkDistributionMap(
+              "yandex",
+              provider === "yandex",
+              organization,
+              signal
+            ),
+            checkDistributionMap(
+              "2gis",
+              provider === "2gis",
+              organization,
+              signal
+            ),
+          ])
+      );
+      const observations = [...news, yandex, gis];
+      output = {
+        observations,
+        ...(distributionAiConfigured() && {
+          explanationToken: sealDistributionExplanation(
+            parsed.data,
+            session.user.id,
+            observations
           ),
-        ])
-    );
+        }),
+      };
+    }
     signal.throwIfAborted();
     const renewed = await distributionSession();
     if (renewed.response || renewed.user.id !== session.user.id)
@@ -159,8 +204,12 @@ export async function POST(request: Request) {
       !latest.organizations.includes(organization)
     )
       return changed();
-    const report: DistributionReport = { observations: [...news, yandex, gis] };
-    return json(report);
+    return output
+      ? json(output)
+      : json(
+          { error: "ИИ не сформировал объяснение по проверенным источникам." },
+          503
+        );
   } catch (error) {
     if (
       error instanceof DistributionBudgetError &&

@@ -5,9 +5,11 @@ import {
   evidenceSelectionSchema,
   supportedEditorStatement,
   verifyEditorSelection,
+  visibleEditorEvidence,
   type EditorProjectedSource,
 } from "./editor-agent-evidence";
 import type { EditorEvidence, EditorResult } from "./editor-workspace-types";
+import type { EditorReadMaterial } from "./editor-agent-tools";
 import type { RunInput } from "./validation/editor-workspace";
 
 const gapMessages = {
@@ -61,15 +63,174 @@ function wholeLines(lines: string[], limit: number) {
   return kept.join("\n");
 }
 
+const audienceProfiles = {
+  applicants: {
+    opening:
+      "С чего начать знакомство? Посмотрите, на каком этапе работа и кто в ней участвует.",
+    question:
+      "Что об этой работе вы хотели бы узнать перед выбором направления?",
+    firstCaption: "Знакомство с проектом",
+    nextCaption: "Что стоит уточнить",
+    layout: "status_first",
+  },
+  teachers: {
+    opening:
+      "Что можно обсудить на занятии? Разберите состав участников и ход работы.",
+    question: "Какое задание или обсуждение можно построить на этих сведениях?",
+    firstCaption: "Материал для занятия",
+    nextCaption: "Вопрос для обсуждения",
+    layout: "participants_first",
+  },
+  general: {
+    opening: "Начнём с основных сведений о теме.",
+    question: "Какой следующий вопрос стоит задать участникам?",
+    firstCaption: "О чём речь",
+    nextCaption: "Следующий вопрос",
+    layout: "facts_first",
+  },
+} as const;
+
+export function editorAudienceProfile(audience?: string) {
+  const label = audience?.trim().toLocaleLowerCase("ru") ?? "";
+  if (/(?:абитуриент|поступающ|школьник|первокурсник)/u.test(label))
+    return "applicants";
+  if (/(?:преподавател|педагог|методист)/u.test(label)) return "teachers";
+  return "general";
+}
+
+const stageExplanations = new Map([
+  ["НИОКР", "Научно-исследовательские и опытно-конструкторские работы."],
+  ["Прототип", "Опытный образец, на котором проверяют замысел."],
+  ["Испытания", "Проверка работы и характеристик образца."],
+]);
+
+const normalizedWords = (text: string) =>
+  " " + text.normalize("NFKC").toLocaleLowerCase("ru")
+    .replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+
+function referencedMaterialEvidence(material: EditorReadMaterial | null, sources: EditorProjectedSource[]) {
+  if (!material) return [];
+  const contents = normalizedWords(material.text);
+  return visibleEditorEvidence(sources).filter(({ quote, fieldPath }) =>
+    fieldPath !== "title" && quote.length >= 12 && contents.includes(normalizedWords(quote))
+  ).slice(0, 8);
+}
+
+function renderAdaptation(
+  title: string,
+  lines: string[],
+  evidence: EditorEvidence[],
+  audience: ReturnType<typeof editorAudienceProfile>,
+  material: EditorReadMaterial | null
+):
+  | Pick<Extract<EditorResult, { type: "explain" }>, "type" | "data">
+  | Pick<Extract<EditorResult, { type: "video_script" }>, "type" | "data"> {
+  const profile = audienceProfiles[audience];
+  if (
+    material?.kind === "draft" &&
+    material.type === "video_script" &&
+    material.videoTiming
+  ) {
+    const { durationSeconds, scenes } = material.videoTiming;
+    const timing = scenes.length
+      ? scenes
+      : [{ startSeconds: 0, endSeconds: durationSeconds }];
+    const chunks = [profile.opening, ...lines, profile.question];
+    return {
+      type: "video_script",
+      data: {
+        title,
+        durationSeconds,
+        scenes: timing.map((scene, index) => {
+          const first = Math.ceil((index * chunks.length) / timing.length);
+          const last = Math.ceil(((index + 1) * chunks.length) / timing.length);
+          const text = wholeLines(chunks.slice(first, last), 4_000);
+          return {
+            ...scene,
+            shot: index === 0 ? "Титульный кадр" : "Кадр с пояснением",
+            line: text || profile.question,
+            caption:
+              index === 0
+                ? profile.firstCaption
+                : index === timing.length - 1
+                  ? profile.nextCaption
+                  : "Подтверждённые сведения",
+          };
+        }),
+      },
+    };
+  }
+  const glossary = evidence
+    .filter(({ fieldPath }) =>
+      /^(?:readinessStage|placementStatus)$/u.test(fieldPath)
+    )
+    .slice(0, 6)
+    .map(({ fieldPath, label, quote }) => ({
+      term: fieldPath === "readinessStage" ? quote : label,
+      meaning:
+        fieldPath === "readinessStage"
+          ? (stageExplanations.get(quote) ?? `${label} — ${quote}`)
+          : quote,
+    }));
+  return {
+    type: "explain",
+    data: {
+      title,
+      text: wholeLines(
+        [title, "", profile.opening, "", ...lines, "", profile.question],
+        20_000
+      ).trim(),
+      glossary,
+    },
+  };
+}
+
+export function buildEditorAdaptationFallback(
+  input: RunInput,
+  sources: EditorProjectedSource[],
+  material: EditorReadMaterial | null
+) {
+  const scoped = sources.slice(0, 3);
+  const profile = audienceProfiles[editorAudienceProfile(input.audience)];
+  const available = visibleEditorEvidence(scoped);
+  const preferred = available.filter(({ fieldPath }) => fieldPath !== "title");
+  const prioritized = new Map(referencedMaterialEvidence(material, scoped).map((item) => [item.evidenceId, item]));
+  for (const item of preferred.sort((a, b) => rank(a, profile.layout) - rank(b, profile.layout)))
+    prioritized.set(item.evidenceId, item);
+  const picks = [...prioritized.values()]
+    .slice(0, 8)
+    .map(({ evidenceId, quote }) => ({ evidenceId, quote }));
+  const result = arrangeEditorResult(
+    input,
+    { picks, layout: profile.layout, gaps: [] },
+    scoped,
+    [],
+    scoped,
+    material
+  );
+  result.gaps.push(
+    "Подача собрана локально по утверждённым полям. Проверьте полноту перед применением."
+  );
+  return result;
+}
+
 export function arrangeEditorResult(
   input: RunInput,
   plan: EditorPlan,
   sources: EditorProjectedSource[],
   cards: KnowledgeCard[],
-  fullSources = sources
+  fullSources = sources,
+  material: EditorReadMaterial | null = null
 ): EditorResult {
   const valid = verifyEditorSelection(plan.picks, sources);
-  const evidence = completeProjectEvidence(valid, fullSources);
+  const selectedIds = new Set(valid.map(({ cardId }) => cardId));
+  // Match exact approved statements against the input on the server. They need
+  // not be part of the provider's restricted vocabulary, and the input cannot
+  // turn any new or edited claim into a fact.
+  const matched = input.skill === "explain"
+    ? referencedMaterialEvidence(material, fullSources.filter(({ cardId }) => selectedIds.has(cardId)))
+    : [];
+  const evidence = completeProjectEvidence([...valid, ...matched], fullSources);
   const unverified = plan.picks.some(
     (pick) =>
       !valid.some((item) => item.evidenceId === pick.evidenceId) ||
@@ -99,20 +260,32 @@ export function arrangeEditorResult(
       )
     ),
   ];
-  const involved = sources.filter(({ cardId }) =>
+  const involved = fullSources.filter(({ cardId }) =>
     evidence.some((item) => item.cardId === cardId)
   );
   const title = involved[0]?.title ?? "Рабочий материал";
+  const audience = editorAudienceProfile(input.audience);
+  const layout =
+    input.skill === "explain" && audience !== "general"
+      ? audienceProfiles[audience].layout
+      : plan.layout;
   const evidenceText = [...evidence]
-    .sort((a, b) => rank(a, plan.layout) - rank(b, plan.layout))
+    .sort(
+      (a, b) =>
+        rank(a, layout) - rank(b, layout) ||
+        rank(a, plan.layout) - rank(b, plan.layout)
+    )
     .filter((item) => item.fieldPath !== "title")
     .map((item) => {
       const prefix = involved.length > 1 ? item.title + ". " : "";
+      const explanation = input.skill === "explain" && audience === "applicants" && item.fieldPath === "readinessStage"
+        ? stageExplanations.get(item.quote)
+        : undefined;
       return (
         prefix +
         item.label +
         " — " +
-        (statements.get(item.evidenceId) ?? item.quote)
+        (statements.get(item.evidenceId) ?? item.quote) + (explanation ? ". " + explanation : "")
       );
     });
   const base = { evidence, gaps, proposals: [] };
@@ -262,21 +435,19 @@ export function arrangeEditorResult(
         },
       };
     }
-    case "explain":
-      return {
-        ...base,
-        type: "explain",
-        data: {
-          title: draftTitle,
-          text: wholeLines([title, "", ...evidenceText], 20_000).trim(),
-          glossary: evidence
-            .filter((item) =>
-              /readinessStage|placementStatus/.test(item.fieldPath)
-            )
-            .slice(0, 6)
-            .map((item) => ({ term: item.label, meaning: item.quote })),
-        },
-      };
+    case "explain": {
+      const adaptation = renderAdaptation(
+          draftTitle,
+          evidenceText,
+          evidence,
+          audience,
+          material
+        );
+      if (adaptation.type === "video_script" && adaptation.data.scenes.some(({ line, startSeconds, endSeconds }) =>
+        line.trim().split(/\s+/u).length > (endSeconds - startSeconds) * 3
+      )) gaps.push("Проверьте темп чтения и при необходимости сократите реплики.");
+      return { ...base, ...adaptation };
+    }
     case "gaps":
       return {
         ...base,

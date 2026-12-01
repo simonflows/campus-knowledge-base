@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { SessionUser } from "./auth";
 import { canCreateCard } from "./auth";
 import {
@@ -41,7 +41,8 @@ const activeDrafts = 30;
 const singleRowLimit = 150_000;
 const maxRevisions = 999_999;
 
-type DraftHead = WorkspaceRow & EditorDraftSummary & { deletedAt?: string };
+type DraftHead = WorkspaceRow &
+  EditorDraftSummary & { deletedAt?: string; creationFingerprint?: string };
 type DraftRevision = WorkspaceRow & {
   revision: number;
   schemaVersion: 1;
@@ -65,6 +66,7 @@ type DeletedDraft = WorkspaceRow & {
 };
 type Storage = WorkspaceRow & { active?: number; bytes?: number };
 type Operation = ReturnType<typeof workspaceOperation>;
+type DraftCreationIntent = Pick<Operation, "key" | "fingerprint">;
 type Proof = Pick<
   DraftRevision,
   "evidence" | "gaps" | "sourceRefs" | "provenance"
@@ -194,6 +196,51 @@ export async function replayWorkspaceDraft(
 ) {
   const prior = await operation.read<EditorDraftSummary>();
   if (prior) writableUser(user, (await visibleHead(user.id, prior.id)).type);
+  return prior;
+}
+
+function draftIdForIntent(ownerId: string, intent: DraftCreationIntent) {
+  const hex = createHash("sha256")
+    .update(JSON.stringify([ownerId, intent.key]))
+    .digest("hex");
+  return `media-${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+export async function replayWorkspaceDraftCreation(
+  user: SessionUser,
+  operation: Operation,
+  intent: DraftCreationIntent = operation
+) {
+  const request = await replayWorkspaceDraft(user, operation);
+  if (request) return request;
+  const id = draftIdForIntent(user.id, intent);
+  const head = await workspaceGet<DraftHead>(user.id, draftPrefix + id);
+  if (!head) return null;
+  if (head.deletedAt) throw missingWorkspaceItem();
+  writableUser(user, head.type);
+  if (head.creationFingerprint !== intent.fingerprint)
+    throw new WorkspaceError(
+      409,
+      "idempotency_conflict",
+      "Этот ключ уже использован для другого запроса."
+    );
+  const first = await workspaceGet<DraftRevision>(user.id, revisionKey(id, 1));
+  if (!first) throw missingWorkspaceItem();
+  await visibleHead(user.id, id);
+  const prior = {
+    ...summary(head),
+    title: first.data.title,
+    revision: 1,
+    updatedAt: head.createdAt,
+  };
+  // Bind each retry key to the original response even if the temporary receipt was lost.
+  try {
+    await workspaceTransact([operation.write(prior)]);
+  } catch (error) {
+    if (!workspaceConditionalFailure(error)) throw error;
+    const raced = await replayWorkspaceDraft(user, operation);
+    if (raced?.id !== prior.id) throw workspaceVersionConflict();
+  }
   return prior;
 }
 function versionedHead(
@@ -342,18 +389,23 @@ export async function createWorkspaceDraft(
   {
     proof = { evidence: [], gaps: [] },
     guardedWrites = [],
-  }: { proof?: Proof; guardedWrites?: WorkspaceWrites } = {}
+    intent = operation,
+  }: {
+    proof?: Proof;
+    guardedWrites?: WorkspaceWrites;
+    intent?: DraftCreationIntent;
+  } = {}
 ) {
   writableUser(user, input.type);
-  const prior = await operation.read<EditorDraftSummary>();
-  if (prior)
-    return { ...summary(await visibleHead(user.id, prior.id)), ...prior };
-  const id = "media-" + randomUUID();
+  const prior = await replayWorkspaceDraftCreation(user, operation, intent);
+  if (prior) return prior;
+  const id = draftIdForIntent(user.id, intent);
   const now = new Date().toISOString();
   const head: DraftHead = {
     ownerId: user.id,
     key: draftPrefix + id,
     id,
+    creationFingerprint: intent.fingerprint,
     type: input.type,
     title: input.data.title,
     revision: 1,
@@ -376,11 +428,8 @@ export async function createWorkspaceDraft(
     return output;
   } catch (error) {
     if (!workspaceConditionalFailure(error)) throw error;
-    const raced = await operation.read<EditorDraftSummary>();
-    if (raced) {
-      await visibleHead(user.id, raced.id);
-      return raced;
-    }
+    const raced = await replayWorkspaceDraftCreation(user, operation, intent);
+    if (raced) return raced;
     await checkWorkspaceStorageAvailable(user.id, bytes, true);
     throw workspaceVersionConflict();
   }

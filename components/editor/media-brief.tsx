@@ -18,7 +18,10 @@ import type {
   EditorRunDto,
   EditorSourceSummary,
 } from "@/lib/editor-workspace-types";
-import { runCreateSchema } from "@/lib/validation/editor-workspace";
+import {
+  runCreateSchema,
+  type RunInput,
+} from "@/lib/validation/editor-workspace";
 import {
   newMaterial,
   type Material,
@@ -35,6 +38,7 @@ import styles from "./media-workspace.module.css";
 
 export type SourceLink = { card: string; version?: string };
 export type WorkingMaterial = { draftId: string; revision: number };
+export type ApprovedBlock = NonNullable<RunInput["approvedBlock"]>;
 export type GeneratedMaterial = { result: Material; run: EditorRunDto };
 
 function Sources({
@@ -227,6 +231,7 @@ export function MediaBrief({
   type,
   source,
   workingMaterial,
+  approvedBlock,
   authorized,
   onBack,
   onManual,
@@ -237,6 +242,7 @@ export function MediaBrief({
   type: MaterialType;
   source?: SourceLink;
   workingMaterial?: WorkingMaterial;
+  approvedBlock?: ApprovedBlock;
   authorized: boolean;
   onBack: (filled: boolean) => void;
   onManual: (material: Material, sources: EditorSourceSummary[]) => void;
@@ -343,9 +349,14 @@ export function MediaBrief({
       !topic.trim() &&
       !ownMaterial.trim() &&
       !selected.length &&
-      !workingMaterial
+      !workingMaterial &&
+      !approvedBlock
     ) {
       setIssue("Добавьте источник из базы знаний или опишите тему");
+      return;
+    }
+    if (type === "explain" && !audience.trim()) {
+      setIssue("Укажите, для какой аудитории подготовить объяснение");
       return;
     }
     const input = {
@@ -358,6 +369,7 @@ export function MediaBrief({
         durationSeconds: seconds,
       }),
       ...(workingMaterial && { workingMaterial }),
+      ...(approvedBlock && { approvedBlock }),
       mode,
       allowModel,
     };
@@ -464,6 +476,24 @@ export function MediaBrief({
       <p className={styles.note}>
         Выберите источники и укажите, для кого готовите материал.
       </p>
+      {workingMaterial && (
+        <p className={styles.note}>
+          В работе — сохранённая редакция {workingMaterial.revision} личного
+          материала.
+        </p>
+      )}
+      {approvedBlock && (
+        <p className={styles.note}>
+          В работе —{" "}
+          <AppLink
+            className="text-primary underline underline-offset-2"
+            href={`/editor?article=${encodeURIComponent(approvedBlock.articleId)}`}
+          >
+            выбранный блок согласованной статьи
+          </AppLink>
+          .
+        </p>
+      )}
       <div className={styles.stack}>
         <TextField
           label="Тема"
@@ -528,8 +558,8 @@ export function MediaBrief({
                 onChange={(event) => setAllowModel(event.target.checked)}
               />
               <span>
-                Разрешаю отправить бриф, выбранные источники и материал для этой
-                задачи в Yandex AI Studio
+                Разрешаю передать параметры задачи и утверждённые сведения в
+                Yandex AI Studio
               </span>
             </label>
             <div className={styles.actions}>
@@ -552,7 +582,7 @@ export function MediaBrief({
                   Собрать по источникам
                 </Button>
               )}
-              {!workingMaterial && (
+              {!workingMaterial && !approvedBlock && (
                 <Button
                   type="button"
                   variant="outline"
@@ -587,8 +617,16 @@ export function MediaBrief({
         )}
         {active && (
           <div className={styles.actions}>
-            <p role="status">{suspended ? "Открыт сохранённый запуск." : `Готовим черновик… ${run.stageLabel}`}</p>
-            {suspended && <Button type="button" onClick={() => setSuspended(false)}>Продолжить подготовку</Button>}
+            <p role="status">
+              {suspended
+                ? "Открыт сохранённый запуск."
+                : `Готовим черновик… ${run.stageLabel}`}
+            </p>
+            {suspended && (
+              <Button type="button" onClick={() => setSuspended(false)}>
+                Продолжить подготовку
+              </Button>
+            )}
             <Button
               variant="outline"
               type="button"

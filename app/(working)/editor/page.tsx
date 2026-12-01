@@ -45,6 +45,11 @@ export default async function EditorPage({ searchParams }: {
   const source = sourceCard ? { card: sourceCard, version: sourceVersion } : undefined;
   const privateDraftId = mediaIdSchema.safeParse(initialDocumentId).data;
   const resumeRunId = mediaEnabled ? runIdSchema.safeParse(params.run).data : undefined;
+  const blockArticle = workspaceIdSchema.safeParse(params.blockArticle).data;
+  const blockVersion = workspaceIdSchema.safeParse(params.blockVersion).data;
+  const block = workspaceIdSchema.safeParse(params.block).data;
+  const approvedBlock = blockArticle && blockVersion && block
+    ? { articleId: blockArticle, revisionId: blockVersion, chunkIds: [block] } : undefined;
   const numericRevision = typeof params.revision === "string" && /^[1-9]\d{0,5}$/.test(params.revision) ? Number(params.revision) : undefined;
   const legacyView = view === "article" || view === "history" || view === "library";
 
@@ -52,6 +57,7 @@ export default async function EditorPage({ searchParams }: {
     return <MediaWorkspace key={user?.id || "anonymous"} signedIn={signedIn} source={source} canWrite={mediaEnabled}
       distributionAvailable={canUseStaffWorkflow(user)}
       resumeRunId={privateDraftId ? undefined : resumeRunId}
+      approvedBlock={approvedBlock}
       document={privateDraftId ? { id: privateDraftId, revision: numericRevision } : undefined} />;
   }
 

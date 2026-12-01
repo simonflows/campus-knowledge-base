@@ -10,7 +10,7 @@ import {
   createWorkspaceDraft,
   guardOwnWorkingMaterial,
   listWorkspaceDrafts,
-  replayWorkspaceDraft,
+  replayWorkspaceDraftCreation,
   sweepWorkspaceDeletions,
 } from "@/lib/editor-workspace-drafts";
 import {
@@ -22,6 +22,7 @@ import {
 import {
   WorkspaceError,
   workspaceOperation,
+  workspaceRunDraftIntent,
 } from "@/lib/editor-workspace-store";
 import {
   draftCreateSchema,
@@ -47,10 +48,27 @@ export async function POST(request: Request) {
     if (savedRun.success) {
       const input = savedRun.data;
       const operation = workspaceOperation(user.id, "draft:create:run", input);
-      const prior = await replayWorkspaceDraft(user, operation);
+      const intent = workspaceRunDraftIntent(input.runId, input.runRevision);
+      const prior = await replayWorkspaceDraftCreation(user, operation, intent);
       if (prior) return workspaceJson(prior, 201);
-      const { result, proof, guardedWrites, workingMaterial } =
-        await editorRuns.resultForSaving(user, input.runId, input.runRevision);
+      const proposal = await editorRuns
+        .resultForSaving(user, input.runId, input.runRevision)
+        .catch(async (error: unknown) => {
+          if (
+            !(error instanceof WorkspaceError) ||
+            ![404, 409].includes(error.status)
+          )
+            throw error;
+          const replay = await replayWorkspaceDraftCreation(
+            user,
+            operation,
+            intent
+          );
+          if (!replay) throw error;
+          return replay;
+        });
+      if ("id" in proposal) return workspaceJson(proposal, 201);
+      const { result, proof, guardedWrites, workingMaterial } = proposal;
       if (result.type === "article")
         throw new WorkspaceError(
           400,
@@ -64,13 +82,13 @@ export async function POST(request: Request) {
         user,
         { type: result.type, data },
         operation,
-        { proof, guardedWrites }
+        { proof, guardedWrites, intent }
       );
       return workspaceJson(item, 201);
     }
     const input = parseWorkspace(draftCreateSchema, body);
     const operation = workspaceOperation(user.id, "draft:create:manual", input);
-    const prior = await replayWorkspaceDraft(user, operation);
+    const prior = await replayWorkspaceDraftCreation(user, operation);
     if (prior) return workspaceJson(prior, 201);
     if (input.type === "knowledge_candidate")
       await validateEditorImportCandidate(user, input.previewId, input.data);

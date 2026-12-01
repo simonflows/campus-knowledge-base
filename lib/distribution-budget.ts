@@ -44,7 +44,8 @@ export class DistributionBudgetError extends Error {
 export async function withDistributionBudget<T>(
   ownerId: string,
   signal: AbortSignal,
-  task: () => Promise<T>
+  task: () => Promise<T>,
+  category: "check" | "explain" = "check"
 ) {
   if (inProgress.has(ownerId) || inProgress.size >= sitesAtOnce)
     throw new DistributionBudgetError("busy");
@@ -52,12 +53,22 @@ export async function withDistributionBudget<T>(
   try {
     signal.throwIfAborted();
     const now = new Date();
-    const key = "op#distribution-check-" + now.toISOString().slice(0, 10);
+    const key = `op#distribution-${category}-` + now.toISOString().slice(0, 10);
     const expiresAt = Math.floor(now.getTime() / 1000) + 2 * 24 * 60 * 60;
     try {
       await workspaceTransact([
-        charge(ownerId, key, expiresAt, dailyPerPerson),
-        charge(workspaceSiteOwner, key, expiresAt, dailyPerSite),
+        charge(
+          ownerId,
+          key,
+          expiresAt,
+          category === "explain" ? 4 : dailyPerPerson
+        ),
+        charge(
+          workspaceSiteOwner,
+          key,
+          expiresAt,
+          category === "explain" ? 30 : dailyPerSite
+        ),
       ]);
     } catch (error) {
       throw new DistributionBudgetError(

@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { SessionUser } from "./auth";
+import { getUniversityById } from "./knowledge";
 import type {
   EditorModelMessage,
   EditorToolCall,
@@ -8,6 +10,7 @@ import type {
 import { EditorModelError } from "./editor-agent-transport";
 import {
   evidenceSelectionSchema,
+  projectEditorModelSource,
   safeEditorText,
   supportedEditorStatement,
   type EditorProjectedSource,
@@ -30,6 +33,7 @@ import type {
   WorkspaceImportPreview,
 } from "./editor-workspace-types";
 import {
+  draftDataSchemas,
   workspaceIdSchema,
   workspaceVersionSchema,
   type RunInput,
@@ -65,11 +69,11 @@ const toolSchemas = {
 type ToolName = keyof typeof toolSchemas;
 const toolDescriptions: Record<ToolName, string> = {
   search_sources:
-    "Поиск по текущим утверждённым источникам. Ищите название проекта, организацию или показатель. Опционально уточните тип или вуз.",
+    "Поиск по доступным полям текущих утверждённых источников. Ищите организацию, статус или контур. Опционально уточните тип или вуз.",
   read_source:
     "Открывает одно из предложенных оснований. Передайте точные cardId, versionId и имена нужных полей из списка.",
   read_working_material:
-    "Показывает переданный собственный материал (либо выбранный блок или выдержку). Эти сведения не подтверждают факты.",
+    "Показывает форму собственного материала или выбранного блока. Только явно переданные разрешённые выдержки файла включают текст. Эти сведения не подтверждают факты.",
   propose_change:
     "Предлагает, но не сохраняет замену текста своего материала. Нужен проверенный evidenceId.",
   check_evidence:
@@ -94,7 +98,16 @@ const toolDefinitions = {
 };
 
 export type EditorReadMaterial =
-  | { kind: "draft"; revision: number; type: string; text: string }
+  | {
+      kind: "draft";
+      revision: number;
+      type: string;
+      text: string;
+      videoTiming?: {
+        durationSeconds: number;
+        scenes: { startSeconds: number; endSeconds: number }[];
+      };
+    }
   | {
       kind: "article_block" | "file_excerpt";
       type?: undefined;
@@ -117,19 +130,31 @@ export async function resolveEditorMaterial(
         "data_class",
         "Выберите разрешённые выдержки документа."
       );
-    if (!input.allowModel) return null;
+    const video =
+      type === "video_script"
+        ? draftDataSchemas.video_script.parse(data)
+        : null;
     return {
       kind: "draft",
       type,
       revision: input.workingMaterial.revision,
-      text: JSON.stringify(data).slice(0, 3_000),
+      text: JSON.stringify(data),
+      ...(video && {
+        videoTiming: {
+          durationSeconds: video.durationSeconds,
+          scenes: video.scenes.map(({ startSeconds, endSeconds }) => ({
+            startSeconds,
+            endSeconds,
+          })),
+        },
+      }),
     };
   }
   if (input.approvedBlock) {
     const chunks = await getEditorApprovedBlock(input.approvedBlock);
     return {
       kind: "article_block",
-      text: JSON.stringify(chunks).slice(0, 3_000),
+      text: JSON.stringify(chunks),
     };
   }
   if (input.importMaterial) {
@@ -177,13 +202,16 @@ export type EditorToolExchange = {
   result: unknown;
 };
 export type EditorToolState = {
+  policy?: number;
   offered: EditorSourceRef[];
   opened: string[];
   changes: EditorProposal[];
   exchanges: EditorToolExchange[];
 };
 
+export const editorToolPolicy = 2;
 export const emptyEditorTools = (): EditorToolState => ({
+  policy: editorToolPolicy,
   offered: [],
   opened: [],
   changes: [],
@@ -204,6 +232,18 @@ export function allowedEditorTools(
   return options;
 }
 
+const opaqueId = (value: string) =>
+  createHash("sha256").update(value).digest("hex").slice(0, 24);
+
+const modelRef = ({ cardId, versionId }: EditorSourceRef) => ({
+  cardId: opaqueId(cardId),
+  versionId: opaqueId(cardId + "\0" + versionId),
+});
+
+const modelCardTypes = new Set(["project", "laboratory", "campus", "university", "custom"]);
+const modelSources = (sources: EditorProjectedSource[]) => sources.filter(({ type }) => modelCardTypes.has(type))
+  .map(projectEditorModelSource).filter(({ facts }) => facts.length);
+
 const simpleSource = ({
   cardId,
   versionId,
@@ -211,12 +251,27 @@ const simpleSource = ({
   type,
   facts,
 }: EditorProjectedSource) => ({
-  cardId,
-  versionId,
-  title,
+  ...modelRef({ cardId, versionId }),
+  ...(title && { title }),
   type,
   fields: facts.map((fact) => fact.fieldPath).slice(0, 32),
 });
+
+export function editorModelMaterial(material: EditorReadMaterial | null) {
+  if (!material) return null;
+  const { kind, revision, type } = material;
+  return {
+    kind,
+    revision,
+    type,
+    ...(kind === "file_excerpt" && { text: material.text }),
+    ...(kind === "draft" &&
+      material.videoTiming && {
+        sceneCount: material.videoTiming.scenes.length,
+        durationSeconds: material.videoTiming.durationSeconds,
+      }),
+  };
+}
 
 export function executeEditorToolCalls(
   calls: EditorToolCall[],
@@ -232,7 +287,11 @@ export function executeEditorToolCalls(
     allowedEditorTools(input, material).map((tool) => tool.function.name)
   );
   const selected = currentSelectedSources(catalog, input.sources);
-  const scoped = selected.length ? { ...catalog, sources: selected } : catalog;
+  const scoped = {
+    ...catalog,
+    sources: modelSources(selected.length ? selected : catalog.sources),
+    universities: new Map([...catalog.universities].map(([cardId, ids]) => [cardId, ids.filter((id) => getUniversityById(id))])),
+  };
   for (const { id, name, args } of calls) {
     if (!allowed.has(name) || next.exchanges.some((item) => item.id === id))
       throw new EditorModelError("model_invalid");
@@ -260,15 +319,14 @@ export function executeEditorToolCalls(
         const request = toolSchemas.read_source.safeParse(args);
         if (!request.success) throw new EditorModelError("model_invalid");
         const { cardId, versionId, fields } = request.data;
-        if (
-          ![...next.offered, ...input.sources].some(
-            (ref) => ref.cardId === cardId && ref.versionId === versionId
-          )
-        )
-          throw new EditorModelError("model_invalid");
-        const [source] = currentSelectedSources(scoped, [
-          { cardId, versionId },
-        ]);
+        const ref = [...next.offered, ...input.sources].find((candidate) => {
+          const projected = modelRef(candidate);
+          return (
+            projected.cardId === cardId && projected.versionId === versionId
+          );
+        });
+        if (!ref) throw new EditorModelError("model_invalid");
+        const [source] = currentSelectedSources(scoped, [ref]);
         const facts = fields.map((field) =>
           source.facts.find((fact) => fact.fieldPath === field)
         );
@@ -417,7 +475,9 @@ export function editorToolMessages(
         role: "tool",
         tool_call_id: id,
         content: JSON.stringify(
-          name === "read_working_material" ? material : result
+          name === "read_working_material"
+            ? editorModelMaterial(material)
+            : result
         ),
       },
     ]
@@ -426,28 +486,56 @@ export function editorToolMessages(
 
 export function initiallyOfferedSources(
   catalog: EditorCatalog,
-  input: RunInput
+  input: RunInput,
+  material?: EditorReadMaterial | null
 ) {
+  const query = [input.brief, material?.text.slice(0, 3_000)].filter(Boolean).join(" ");
   return input.sources.length
     ? currentSelectedSources(catalog, input.sources)
-    : input.brief
-      ? selectEditorSources(catalog, input.brief)
+    : query
+      ? selectEditorSources(catalog, query)
       : [];
 }
 
 export function editorSourceMenu(sources: EditorProjectedSource[]) {
-  return sources.slice(0, 6).map(simpleSource);
+  return modelSources(sources).slice(0, 6).map(simpleSource);
+}
+
+export function editorModelFacts(sources: EditorProjectedSource[]) {
+  return sources.flatMap((source) => source.facts.map((fact) => ({ ...modelRef(source), ...fact })));
 }
 export function editorFinalSources(
   catalog: EditorCatalog,
   selection: EditorSourceRef[],
-  state: EditorToolState
+  state: EditorToolState,
+  explicit: EditorSourceRef[]
 ) {
-  const sources = currentSelectedSources(catalog, selection);
-  return sources.map((source) => ({
-    ...source,
-    facts: source.facts.filter((fact) =>
-      state.opened.includes(fact.evidenceId)
+  const candidates = modelSources(currentSelectedSources(catalog, selection));
+  const opened = new Set(state.opened);
+  const openedFirst = candidates.filter(({ facts }) =>
+    facts.some(({ evidenceId }) => opened.has(evidenceId))
+  );
+  const explicitIds = new Set(explicit.map(({ cardId }) => cardId));
+  const ranked = [
+    ...openedFirst,
+    ...candidates.filter(
+      (source) =>
+        !openedFirst.includes(source) && explicitIds.has(source.cardId)
     ),
-  }));
+  ].slice(0, 6);
+  // Opened facts get the budget first; explicit facts fill the remaining slots.
+  const retained = new Set(state.opened);
+  for (const source of ranked) {
+    if (!explicitIds.has(source.cardId)) continue;
+    for (const { evidenceId } of source.facts.slice(0, 4)) {
+      if (retained.size === 24) break;
+      retained.add(evidenceId);
+    }
+  }
+  return ranked
+    .map((source) => ({
+      ...source,
+      facts: source.facts.filter(({ evidenceId }) => retained.has(evidenceId)),
+    }))
+    .filter(({ facts }) => facts.length);
 }

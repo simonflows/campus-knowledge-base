@@ -181,7 +181,24 @@ export function workspaceOperation(
 ) {
   const key = "op#" + hash(request.idempotencyKey);
   const fingerprint = hash(JSON.stringify(normalized({ scope, request })));
+  return workspaceReceipt(ownerId, key, fingerprint, now);
+}
+
+export function workspaceRunDraftIntent(runId: string, runRevision: number) {
+  const fingerprint = hash(JSON.stringify([runId, runRevision]));
+  // The key namespace cannot overlap with a caller-provided HTTP idempotency key.
+  return { key: "op#run-draft#" + fingerprint, fingerprint };
+}
+
+function workspaceReceipt(
+  ownerId: string,
+  key: string,
+  fingerprint: string,
+  now: number
+) {
   return {
+    key,
+    fingerprint,
     async read<T>() {
       const row = await workspaceGet<Receipt<T>>(ownerId, key, now);
       if (!row) return null;

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { checkDistributionPages } from "../lib/distribution-observations";
 
 test(
-  "the public source loader observes both approved university news pages",
+  "the public source loader observes two university news pages and the regional chamber of commerce",
   {
     skip: process.env.CAMPUS_QA_LIVE_DISTRIBUTION !== "yes",
     timeout: 20_000,
@@ -14,10 +14,11 @@ test(
       "partners",
       AbortSignal.timeout(12_000)
     );
-    assert.deepEqual(
-      observations.map(({ url }) => url),
-      ["https://midis.ru/novosti/", "https://www.susu.ru/ru/news/all"]
-    );
+    assert.deepEqual(observations.map(({ url }) => url).sort(), [
+      "https://midis.ru/novosti/",
+      "https://tpp74.ru/deystvite2/cp/",
+      "https://www.susu.ru/ru/news/all",
+    ]);
     for (const { owner, state, checkedAt, example } of observations) {
       assert.equal(state, "confirmed", owner);
       assert.ok(checkedAt && Date.parse(checkedAt) <= Date.now(), owner);

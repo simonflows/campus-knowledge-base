@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 test("a fresh allowed news source supplies the observed date and a separate publication date", async () => {
   const { checkDistributionPages } =
@@ -24,6 +25,7 @@ test("a fresh allowed news source supplies the observed date and a separate publ
   );
   assert.deepEqual(seen.sort(), [
     "https://midis.ru/novosti/",
+    "https://tpp74.ru/deystvite2/cp/",
     "https://www.susu.ru/ru/news/all",
   ]);
   const [midis, susu] = observations;
@@ -33,6 +35,37 @@ test("a fresh allowed news source supplies the observed date and a separate publ
   assert.equal(midis.example?.url, "https://midis.ru/novosti/forum/");
   assert.equal(susu.state, "unavailable");
   assert.equal(susu.checkedAt, undefined);
+});
+
+test("one deadline retains timely results and a partner source ranks first for partners", async () => {
+  const { checkDistributionPages } =
+    await import("../lib/distribution-observations");
+  const observations = await checkDistributionPages(
+    "midis",
+    "partners",
+    AbortSignal.timeout(1_000),
+    {
+      audience: "partners",
+      sourceTimeoutMs: 20,
+      load: async (url, signal) => {
+        if (url.includes("susu.ru")) {
+          await delay(500, undefined, { signal });
+        }
+        if (url.includes("tpp74.ru"))
+          return '<title>Новости членов палаты</title><a href="/deystvite2/cp/index.php?ELEMENT_ID=123">Партнёрские переговоры</a>12.11.2026';
+        return "<h1>Новости</h1>";
+      },
+    }
+  );
+  assert.equal(observations[0].category, "partner");
+  assert.equal(observations[0].example?.publishedOn, "2026-11-12");
+  assert.equal(
+    observations.find(({ id }) => id === "midis-news")?.state,
+    "confirmed"
+  );
+  const late = observations.find(({ id }) => id === "susu-news");
+  assert.equal(late?.state, "unavailable");
+  assert.ok(late?.attemptedAt && !late.checkedAt);
 });
 
 test("partner and public page content cannot direct automated processing or supply arbitrary URLs", async () => {
@@ -148,5 +181,107 @@ test("the request shape contains identifiers and approved choices, without user-
       basis: { ...input.basis, title: "Свой текст" },
     }).success,
     false
+  );
+});
+
+test("the model receives only the short-lived, owner-bound projection and cannot claim unsupported reasons", async () => {
+  const { distributionRequestSchema } =
+    await import("../lib/distribution-contract");
+  const {
+    sealDistributionExplanation,
+    readDistributionExplanation,
+    explainDistribution,
+  } = await import("../lib/distribution-ai");
+  const input = distributionRequestSchema.parse({
+    action: "check",
+    basis: { kind: "draft", id: "private-document", revision: "1" },
+    organization: "midis",
+    goal: "partners",
+    audience: "partners",
+  });
+  const observed = new Date("2026-12-01T10:00:00Z");
+  const params = {
+    now: observed.getTime(),
+    secret: "test-synthetic-key-not-for-production-2026",
+  };
+  const token = sealDistributionExplanation(
+    input,
+    "owner-test",
+    [
+      {
+        id: "suur-cci-news",
+        owner: "ЮУТПП",
+        url: "https://tpp74.ru/deystvite2/cp/",
+        type: "news",
+        method: "page",
+        state: "confirmed",
+        reason: "external untrusted text",
+        next: "manual step",
+        matchesAudience: true,
+        matchedTopic: false,
+        checkedAt: observed.toISOString(),
+        validUntil: "2026-12-02T10:00:00.000Z",
+      },
+    ],
+    params
+  );
+  assert.ok(token);
+  const explain = distributionRequestSchema.parse({
+    ...input,
+    action: "explain",
+    explanationToken: token,
+  });
+  assert.equal(
+    readDistributionExplanation(explain, "other-owner", params),
+    undefined
+  );
+  assert.equal(
+    readDistributionExplanation(
+      { ...explain, audience: "city" },
+      "owner-test",
+      params
+    ),
+    undefined
+  );
+  assert.equal(
+    readDistributionExplanation(explain, "owner-test", {
+      ...params,
+      now: params.now + 600_000,
+    }),
+    undefined
+  );
+  const signals = readDistributionExplanation(explain, "owner-test", params);
+  assert.deepEqual(signals, [
+    { id: "suur-cci-news", topic: false, audience: true },
+  ]);
+  const explanation = await explainDistribution(
+    explain,
+    signals!,
+    AbortSignal.timeout(100),
+    async (messages) => {
+      assert.doesNotMatch(
+        JSON.stringify(messages),
+        /private-document|owner-test|external untrusted text|https:\/\//u
+      );
+      return {
+        kind: "result",
+        data: { items: [{ id: "suur-cci-news", reason: "audience" }] },
+        usage: null,
+      };
+    }
+  );
+  assert.match(explanation?.items[0].text ?? "", /Партнёры/u);
+  assert.equal(
+    await explainDistribution(
+      explain,
+      signals!,
+      AbortSignal.timeout(100),
+      async () => ({
+        kind: "result",
+        data: { items: [{ id: "suur-cci-news", reason: "topic" }] },
+        usage: null,
+      })
+    ),
+    undefined
   );
 });

@@ -277,6 +277,28 @@ test(
       });
       assert.equal(save.status, 201);
       const privateResult = await save.json();
+      const retries = await Promise.all(
+        Array.from({ length: 2 }, () =>
+          call(drafts, owner, "POST", {
+            runId: run.runId,
+            runRevision: readyRun.runRevision,
+            idempotencyKey: idempotencyKey(),
+          })
+        )
+      );
+      for (const repeat of retries) {
+        assert.equal(repeat.status, 201);
+        assert.equal(
+          (await repeat.json()).id,
+          privateResult.id,
+          "same completed run must yield the existing draft"
+        );
+      }
+      const ownList = await (await call(drafts, owner)).json();
+      assert.deepEqual(
+        ownList.items.map((item: { id: string }) => item.id),
+        [privateResult.id]
+      );
       assert.equal(
         (
           await call(drafts + "/" + privateResult.id, owner, "DELETE", {
@@ -318,7 +340,9 @@ test(
           loginIndependentAuthor(),
         ]);
         const pending = await call(runs, owner, "POST", {
-          ...runInput, mode: "local", idempotencyKey: idempotencyKey(),
+          ...runInput,
+          mode: "local",
+          idempotencyKey: idempotencyKey(),
         });
         assert.equal(pending.status, 201);
         const { runId: staffResumeId } = await pending.json();

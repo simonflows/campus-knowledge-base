@@ -39,6 +39,7 @@ import {
   type DistributionOrganization,
   type DistributionPreview,
   type DistributionReport,
+  type DistributionExplanation,
   type DistributionRequest,
   type DistributionSelection,
 } from "@/lib/distribution-contract";
@@ -118,7 +119,7 @@ function ObservedSource({
   const Icon = entry.type === "news" ? Newspaper : MapPin;
   const status = expired ? "Требует повторной проверки" : states[entry.state];
   return (
-    <Card>
+    <Card id={`site-${entry.id}`} className="scroll-mt-24">
       <CardHeader>
         <div className={styles.row}>
           <h3 className={styles.sourceTitle}>
@@ -134,19 +135,30 @@ function ObservedSource({
         </div>
         <CardDescription>
           {entry.type === "news"
-            ? "Официальная новостная рубрика"
+            ? entry.category === "partner"
+              ? "Новости членов палаты"
+              : "Официальная новостная рубрика"
             : "Карточка организации"}{" "}
           · {methods[entry.method]}
         </CardDescription>
       </CardHeader>
       <CardContent className={styles.details}>
-        <p>{entry.reason}</p>
+        <p>
+          <strong>Наблюдение</strong> · {entry.reason}
+        </p>
         {entry.audience && (
           <p className="text-muted-foreground">
             Аудитория площадки — {entry.audience.toLowerCase()}.
           </p>
         )}
-        <p>{entry.next}</p>
+        {entry.relevance && (
+          <p>
+            <strong>Почему подходит</strong> · {entry.relevance}
+          </p>
+        )}
+        <p>
+          <strong>Рекомендация</strong> · {entry.next}
+        </p>
         <div className={styles.links}>
           <PublicLink href={entry.url}>
             {entry.method === "manual" || entry.state !== "confirmed"
@@ -213,10 +225,11 @@ export function DistributionWorkspace({
     useState<DistributionRequest["provider"]>("none");
   const [preview, setPreview] = useState<DistributionPreview>();
   const [report, setReport] = useState<DistributionReport>();
+  const [explanation, setExplanation] = useState<DistributionExplanation>();
   const [decisions, setDecisions] = useState<Record<string, string>>({});
   const [issue, setIssue] = useState("");
   const [retries, setRetries] = useState(0);
-  const [busy, setBusy] = useState<"preview" | "check">();
+  const [busy, setBusy] = useState<DistributionRequest["action"]>();
   const [ended, setEnded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const inFlight = useRef<AbortController | null>(null);
@@ -228,6 +241,7 @@ export function DistributionWorkspace({
     setBusy(undefined);
     setPreview(undefined);
     setReport(undefined);
+    setExplanation(undefined);
     setDecisions({});
     setIssue("");
   };
@@ -305,6 +319,9 @@ export function DistributionWorkspace({
       goal,
       audience,
       provider,
+      ...(action === "explain" && {
+        explanationToken: report?.explanationToken,
+      }),
       basis: basis
         ? { kind: basis.kind, id: basis.id, revision: basis.revision }
         : undefined,
@@ -331,10 +348,17 @@ export function DistributionWorkspace({
         requestAnimationFrame(() => previewHeading.current?.focus());
         return;
       }
+      if (action === "explain") {
+        const next = await requestJson<DistributionExplanation>(endpoint, init);
+        if (!controller.signal.aborted) setExplanation(next);
+        return;
+      }
       const next = await requestJson<DistributionReport>(endpoint, init);
       if (controller.signal.aborted) return;
       setNow(Date.now());
+      setExplanation(undefined);
       setReport((previous) => ({
+        ...next,
         observations: next.observations.map((observation) => {
           const prior = previous?.observations.find(
             ({ id }) => id === observation.id
@@ -615,7 +639,13 @@ export function DistributionWorkspace({
           )}
           {busy && (
             <AiActivity
-              label={busy === "check" ? "Проверяем страницы" : "Готовим бриф"}
+              label={
+                busy === "check"
+                  ? "Проверяем страницы"
+                  : busy === "explain"
+                    ? "Готовим объяснение"
+                    : "Готовим бриф"
+              }
             />
           )}
           {issue && (
@@ -640,6 +670,55 @@ export function DistributionWorkspace({
               <p className="text-muted-foreground">
                 Решения видны в текущем сеансе.
               </p>
+              {report.explanationToken && (
+                <div className={styles.row}>
+                  <Button
+                    variant="outline"
+                    type="button"
+                    disabled={Boolean(busy)}
+                    onClick={() => void run("explain")}
+                  >
+                    Объяснить рекомендации с ИИ
+                  </Button>
+                  {busy === "explain" && (
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      onClick={() => {
+                        inFlight.current?.abort();
+                        inFlight.current = null;
+                        setBusy(undefined);
+                      }}
+                    >
+                      Отменить объяснение
+                    </Button>
+                  )}
+                </div>
+              )}
+              {explanation && (
+                <Card>
+                  <CardHeader>
+                    <h3 className={styles.resultsTitle}>
+                      Объяснение для выбранной аудитории
+                    </h3>
+                    <CardDescription>
+                      ИИ выбрал основания из подтверждённых наблюдений.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <ul className={styles.details}>
+                      {explanation.items.map(({ id, text }) => (
+                        <li key={id}>
+                          {text}{" "}
+                          <a className={styles.link} href={`#site-${id}`}>
+                            К источнику
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </CardContent>
+                </Card>
+              )}
               {report.observations.some(
                 ({ state }) => state === "unavailable"
               ) && (
