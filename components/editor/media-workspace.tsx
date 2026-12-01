@@ -194,6 +194,8 @@ export function MediaWorkspace({
   const [error, setError] = useState("");
   const [loadCount, setLoadCount] = useState(0);
   const [resumeIssue, setResumeIssue] = useState("");
+  const [runActive, setRunActive] = useState(false);
+  const [navigationIssue, setNavigationIssue] = useState("");
   const [resuming, setResuming] = useState(Boolean(signedIn && resumeRunId));
   const [discard, setDiscard] = useState<{ run: () => void }>();
   const chooseHeading = useRef<HTMLHeadingElement>(null);
@@ -210,6 +212,8 @@ export function MediaWorkspace({
       setDiscard(undefined);
       setSection("tasks");
       setDirty(false);
+      setRunActive(false);
+      setNavigationIssue("");
     };
     const storage = (event: StorageEvent) => {
       if (event.key === EDITORIAL_SESSION_END_KEY) endSession();
@@ -298,7 +302,17 @@ export function MediaWorkspace({
     }
   };
 
+  const blockActiveRunNavigation = () => {
+    if (!runActive && !resuming) {
+      setNavigationIssue("");
+      return false;
+    }
+    setNavigationIssue("Остановите подготовку, чтобы перейти к другой задаче или черновику.");
+    setSection("tasks");
+    return true;
+  };
   const guard = (run: () => void) => {
+    if (blockActiveRunNavigation()) return;
     if (dirty) setDiscard({ run });
     else run();
   };
@@ -408,7 +422,7 @@ export function MediaWorkspace({
           href="/editor?view=library"
           className={styles.navLink}
           onNavigate={(event) => {
-            if (!dirty) return;
+            if (!dirty && !runActive && !resuming) return;
             event.preventDefault();
             guard(() => push("/editor?view=library"));
           }}
@@ -416,6 +430,7 @@ export function MediaWorkspace({
           Публикации
         </AppLink>
       </nav>
+      {navigationIssue && runActive && <p className={styles.error} role="status">{navigationIssue}</p>}
 
       <div className={styles.layout}>
         <section
@@ -501,6 +516,7 @@ export function MediaWorkspace({
                   type={panel.type}
                   source={source}
                   authorized={authorized}
+                  onActive={setRunActive}
                   resume={panel.resume}
                   workingMaterial={panel.working}
                   approvedBlock={panel.approved}
@@ -520,9 +536,11 @@ export function MediaWorkspace({
                       }).toString()
                     )
                   }
-                  onBack={(filled) =>
-                    filled ? setDiscard({ run: back }) : back()
-                  }
+                  onBack={(filled) => {
+                    if (blockActiveRunNavigation()) return;
+                    if (filled) setDiscard({ run: back });
+                    else back();
+                  }}
                   onManual={(material, sources) =>
                     makeDraft({ material, sources })
                   }
@@ -592,7 +610,7 @@ export function MediaWorkspace({
               <AppLink
                 href="/editor?view=history"
                 onNavigate={(event) => {
-                  if (!dirty) return;
+                  if (!dirty && !runActive && !resuming) return;
                   event.preventDefault();
                   guard(() => push("/editor?view=history"));
                 }}

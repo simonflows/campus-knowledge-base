@@ -64,7 +64,15 @@ async function verifyAppliedExplanation(page: Page, draftUrl: string, revision: 
   const id = new URL(draftUrl).searchParams.get("draft");
   const current = await page.request.get(new URL("/api/editor/private-drafts/" + id, draftUrl).toString());
   assert.equal((await current.json()).revision, revision, "comparing a proposal must not save it");
-  await page.getByRole("button", { name: "Применить предложение", exact: true }).click();
+  const [patched] = await Promise.all([
+    page.waitForResponse((response) =>
+      response.request().method() === "PATCH" && response.url() === new URL("/api/editor/private-drafts/" + id, draftUrl).toString()),
+    page.getByRole("button", { name: "Применить предложение", exact: true }).click(),
+  ]);
+  if (!patched.ok()) {
+    const body = await patched.json().catch(() => undefined);
+    assert.fail(`PATCH proposal returned ${patched.status()} (${body?.errorCode ?? "unknown"})`);
+  }
   await page.getByRole("status").filter({ hasText: "Предложение применено" }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("draft"), id);
   await page.getByText(`Личный материал · редакция ${revision + 1}`, { exact: true }).waitFor();
@@ -214,9 +222,22 @@ async function verifyDistribution(
   const url = origin + "/analytics?tab=distribution";
   const api = origin + "/api/analytics/distribution";
   const staff = await openAs(browser, origin, auth.staff);
-  await staff.page.goto(
-    origin + "/editor?run=" + encodeURIComponent(auth.staffResumeId)
-  );
+  await staff.page.goto(origin + "/editor");
+  await staff.page.getByRole("button", { name: /Найти, чего не хватает/ }).click();
+  await staff.page.getByLabel("Тема", { exact: true }).fill("Тест восстановления запуска");
+  await staff.page.getByRole("button", { name: "Собрать по источникам", exact: true }).click();
+  const recovery = staff.page.getByRole("link", { name: "Открыть активный запуск", exact: true });
+  assert.equal(await recovery.getAttribute("href"), "/editor?run=" + auth.staffResumeId);
+  await recovery.click();
+  await staff.page.getByRole("button", { name: "Продолжить подготовку", exact: true }).waitFor();
+  for (const action of [
+    staff.page.getByRole("button", { name: "К выбору задачи", exact: true }),
+    staff.page.getByRole("link", { name: "Черновики статей", exact: true }),
+  ]) {
+    await action.click();
+    await staff.page.getByRole("status").filter({ hasText: "Остановите подготовку" }).waitFor();
+    assert.equal(new URL(staff.page.url()).searchParams.get("run"), auth.staffResumeId);
+  }
   await staff.page
     .getByRole("button", { name: "Продолжить подготовку", exact: true })
     .click();
@@ -316,6 +337,11 @@ async function verifyDistribution(
     0
   );
   assert.equal((await independent.page.request.get(api)).status(), 403);
+  assert.equal((await independent.page.request.post(api, {
+    headers: { Origin: origin },
+    data: { action: "check", basis: { kind: "card", id: "university-midis", revision: "synthetic" },
+      organization: "midis", goal: "results", audience: "city" },
+  })).status(), 403);
   assert.equal((await independent.page.goto(url))?.status(), 404);
   await independent.context.close();
 
@@ -334,6 +360,8 @@ export async function verifySignedDistributionAndEditor(
     channel: process.env.CAMPUS_QA_CHROME_CHANNEL || "chrome",
   });
   try {
+    await verifyDistribution(browser, origin, accounts);
+    console.log("Браузер: сотрудник проверил три рубрики; автор и гость не получили доступ к вкладке и API.");
     await verifyManualDrafts(
       browser,
       origin,
@@ -342,10 +370,6 @@ export async function verifySignedDistributionAndEditor(
     );
     console.log(
       "Браузер: автор сохранил, открыл и скопировал пост и сценарий; второй автор не видит личный текст."
-    );
-    await verifyDistribution(browser, origin, accounts);
-    console.log(
-      "Браузер: сотрудник проверил две рубрики; автор и гость не получили доступ к вкладке и API."
     );
   } finally {
     await browser.close();

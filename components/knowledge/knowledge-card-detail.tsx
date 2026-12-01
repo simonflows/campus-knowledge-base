@@ -33,7 +33,7 @@ import {
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -358,16 +358,16 @@ export function KnowledgeCardDetail({
 
         <div className="flex flex-wrap items-center gap-2">
           {canUseStaffWorkflow(currentUser) && !readOnlyVersion && status === "approved" && (
-            <Button variant="outline" nativeButton={false}
-              render={<AppLink href={distributionHref({ kind: "card", id: card.id })} />}>
+            <AppLink className={buttonVariants({ variant: "outline" })}
+              href={distributionHref({ kind: "card", id: card.id })}>
               <Compass data-icon="inline-start" aria-hidden="true" /> Где рассказать
-            </Button>
+            </AppLink>
           )}
           {mediaEnabled && !readOnlyVersion && status === "approved" && (
-            <Button variant="outline" nativeButton={false}
-              render={<AppLink href={`/editor?${new URLSearchParams({ source: card.id })}`} />}>
+            <AppLink className={buttonVariants({ variant: "outline" })}
+              href={`/editor?${new URLSearchParams({ source: card.id })}`}>
               <FilePenLine aria-hidden="true" /> Подготовить материал
-            </Button>
+            </AppLink>
           )}
           <Button
             type="button"

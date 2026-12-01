@@ -8,6 +8,8 @@ import {
 import { readDistributionSource } from "./distribution-network";
 
 const observedForMs = 24 * 60 * 60 * 1000;
+const publicationFreshForDays = 90;
+const publicationCalendar = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Yekaterinburg", dateStyle: "short" });
 export const distributionPages = [
   {
     id: "midis-news",
@@ -84,7 +86,8 @@ function explicitDay(value?: string) {
 function analyzePage(
   page: (typeof distributionPages)[number],
   html: string,
-  goal: DistributionGoal
+  goal: DistributionGoal,
+  observedAt: Date
 ) {
   const markup = html.replace(
     /<!--[\s\S]*?-->|<(script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/giu,
@@ -162,19 +165,19 @@ function analyzePage(
       .replace(/\s+/gu, " ")
       .slice(0, 280);
     items.push({
-      url:
-        url.origin +
-        url.pathname +
-        (partnerItem ? `?ELEMENT_ID=${partnerItem}` : ""),
+      url: partnerItem ? url.origin + url.pathname + `?ELEMENT_ID=${partnerItem}` : page.url,
       publishedOn: explicitDay(shownDay ?? pathDay),
       relevant: goalSignals[goal].test(text),
     });
     if (items.length >= 30) break;
   }
-  const recent = [...items].sort((a, b) =>
-    (b.publishedOn ?? "").localeCompare(a.publishedOn ?? "")
-  );
-  return { rubric, example: recent.find((item) => item.relevant) ?? recent[0] };
+  const today = Date.parse(publicationCalendar.format(observedAt));
+  const recent = items.filter(({ publishedOn }) => {
+    if (!publishedOn) return false;
+    const ageDays = (today - Date.parse(publishedOn)) / observedForMs;
+    return ageDays >= 0 && ageDays <= publicationFreshForDays;
+  }).sort((a, b) => (b.publishedOn ?? "").localeCompare(a.publishedOn ?? ""));
+  return { rubric: rubric || items.length > 0, example: recent.find((item) => item.relevant) ?? recent[0] };
 }
 
 async function loadPage(url: string, signal: AbortSignal) {
@@ -230,8 +233,8 @@ export async function checkDistributionPages(
         ]);
         const html = await load(page.url, individualSignal);
         individualSignal.throwIfAborted();
-        const { rubric, example } = analyzePage(page, html, goal);
         const checkedAt = now();
+        const { rubric, example } = analyzePage(page, html, goal, checkedAt);
         const base = {
           ...source,
           checkedAt: checkedAt.toISOString(),
@@ -256,7 +259,7 @@ export async function checkDistributionPages(
           state: "confirmed",
           reason: example?.relevant
             ? "В рубрике найден опубликованный пример выбранной темы."
-            : "Рубрика новостей доступна. Подходящий пример выбранной темы не найден среди проверенного.",
+              : "Рубрика новостей доступна. Свежий тематический пример не найден среди проверенного.",
           relevance: partner
             ? matchesAudience
               ? "Рубрика ориентирована на деловых партнёров и членов палаты."

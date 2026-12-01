@@ -70,12 +70,6 @@ const simulatedCatalog: EditorCatalog = {
           label: "Вуз",
           text: "ЮУрГУ",
         },
-      {
-        id: "f4",
-        field: "verifiedFacts.0",
-        label: "Объём обучения",
-        text: "Занятия: 8 ед., 2027 год, план",
-      },
         {
           id: "f4",
           field: "readinessStage",
@@ -277,6 +271,17 @@ test("DynamoDB: use a seventh source found and opened by tools, then invalidate 
     service.resultForSaving(user, run.runId, run.runRevision),
     hasStatus(409)
   );
+  await assert.rejects(
+    service.retry(user, run.runId, {
+      runRevision: run.runRevision,
+      idempotencyKey: op("retry-stale"),
+      mode: "model",
+      allowModel: true,
+      brief: "Сводка",
+    }),
+    (error: unknown) =>
+      error instanceof WorkspaceError && error.code === "sources_changed"
+  );
 });
 
 test("DynamoDB: explain adapts post, video scenes and an approved block without copying unsupported material", async () => {
@@ -308,6 +313,12 @@ test("DynamoDB: explain adapts post, video scenes and an approved block without 
           field: "participantUniversityIds.0",
           label: "Вуз-участник",
           text: "ЮУрГУ",
+        },
+        {
+          id: "f4",
+          field: "verifiedFacts.0",
+          label: "Объём обучения",
+          text: "Занятия: 8 ед., 2027 год, план",
         },
       ],
     },
@@ -368,7 +379,7 @@ test("DynamoDB: explain adapts post, video scenes and an approved block without 
         {
           startSeconds: 12,
           endSeconds: 28,
-          shot: "Вид на класс",
+          shot: "Студенты выпустили 777 специалистов",
           line: "Неподтверждённая дата",
           caption: "Тайный план",
         },
@@ -435,6 +446,7 @@ test("DynamoDB: explain adapts post, video scenes and an approved block without 
             ({ line, caption }) => line.length && caption.length
           )
         );
+        assert.equal(output.data.scenes[0].shot, "Кадр из учебной аудитории");
       } else {
         assert.equal(output.type, "explain");
         assert.ok(output.data.glossary.length);
@@ -485,6 +497,21 @@ test("DynamoDB: provider messages exclude unclassified approved fields and raw u
     },
   ]);
   const wire: string[] = [];
+  const user = actor("author");
+  const draft = await createWorkspaceDraft(
+    user,
+    {
+      type: "post",
+      data: {
+        title: "Личный материал",
+        channel: "ВКонтакте",
+        text: "Закрытый черновик: Мария Кузнецова",
+      },
+    },
+    workspaceOperation(user.id, "draft:create:manual", {
+      idempotencyKey: op("manual"),
+    })
+  );
   const service = createEditorRunService({
     configured: () => true,
     catalog: async () => ({
@@ -494,6 +521,27 @@ test("DynamoDB: provider messages exclude unclassified approved fields and raw u
     }),
     transport: async (messages, tools) => {
       wire.push(JSON.stringify({ messages, tools }));
+      if (wire.length === 1) {
+        const prompt = messages.find(({ role }) => role === "user");
+        assert.ok(prompt?.role === "user");
+        const [{ cardId, versionId }] = JSON.parse(prompt.content).sources;
+        return {
+          kind: "tools",
+          usage: modelUsage,
+          calls: [
+            {
+              id: "privacy-material",
+              name: "read_working_material",
+              args: { revision: draft.revision },
+            },
+            {
+              id: "privacy-source",
+              name: "read_source",
+              args: { cardId, versionId, fields: ["readinessStage"] },
+            },
+          ],
+        };
+      }
       return {
         kind: "result",
         data: {
@@ -509,10 +557,11 @@ test("DynamoDB: provider messages exclude unclassified approved fields and raw u
   });
   const run = await runToResult(
     service,
-    actor("author"),
+    user,
     runCreateSchema.parse({
       skill: "post",
       brief: "Рабочая заметка: Сергей Сидоров",
+      workingMaterial: { draftId: draft.id, revision: draft.revision },
       allowModel: true,
       sources: [{ cardId: source.cardId, versionId: source.versionId }],
       idempotencyKey: op("privacy"),
@@ -520,9 +569,219 @@ test("DynamoDB: provider messages exclude unclassified approved fields and raw u
   );
   assert.equal(run.state, "ready");
   assert.match(wire.join("\n"), /Прототип/u);
+  assert.match(wire.join("\n"), /privacy-material.*draft/u);
   assert.doesNotMatch(
     wire.join("\n"),
-    /Иванов|Петров|Сидоров|Служебн|referenceDescription|verifiedFacts/u
+    /Иванов|Петров|Сидоров|Кузнецов|Служебн|referenceDescription|verifiedFacts|approved-fixture/u
+  );
+});
+
+test("DynamoDB: if Yandex is unavailable, explain uses local approved evidence or asks for it", async () => {
+  await requireFixtureDatabase();
+  const user = actor("author");
+  const service = createEditorRunService({
+    configured: () => false,
+    catalog: async () => simulatedCatalog,
+    sourceGuards: async () => [],
+    transport: async () =>
+      assert.fail("A local adaptation cannot contact the provider"),
+  });
+  const input = {
+    skill: "explain",
+    brief: "Справка для школы",
+    audience: "Преподаватели",
+    allowModel: true,
+  };
+  const resolved = await runToResult(
+    service,
+    user,
+    runCreateSchema.parse({
+      ...input,
+      sources: [{ cardId: "fixture-joint", versionId: "fixture-v1" }],
+      idempotencyKey: op("adaptation"),
+    })
+  );
+  assert.equal(resolved.state, "ready");
+  assert.match(
+    JSON.stringify(resolved.result?.data),
+    /обсудить на занятии.*Прототип/u
+  );
+  assert.ok(resolved.result?.gaps.some((gap) => gap.includes("локально")));
+  assert.equal(
+    (await service.resultForSaving(user, resolved.runId, resolved.runRevision))
+      .proof.provenance.model,
+    "local"
+  );
+  const unresolved = await runToResult(
+    service,
+    user,
+    runCreateSchema.parse({
+      ...input,
+      brief: "Несуществующая тема",
+      idempotencyKey: op("no-evidence"),
+    })
+  );
+  assert.equal(unresolved.state, "needs_input");
+  assert.equal(unresolved.result, undefined);
+});
+
+test("DynamoDB: post and video keep the approved local value, period and organization outside model messages", async () => {
+  await requireFixtureDatabase();
+  const stages = {
+    id: "f1",
+    field: "readinessStage",
+    label: "Стадия готовности",
+    text: "Испытания",
+  };
+  const metric = (index: number, text: string) => ({
+    id: "f" + (index + 2),
+    field: "verifiedFacts." + index,
+    label: "Учебные занятия",
+    text,
+  });
+  const inputSource = {
+    id: "s1",
+    cardId: "lesson-project",
+    versionId: "v1",
+    title: "Контур обучения",
+    type: "project" as const,
+    href: "/knowledge?card=lesson-project",
+    constraints: [],
+    facts: [
+      stages,
+      metric(0, "МИДиС: 18 ед., 2027 год, план"),
+      metric(1, "МИДиС: 61 ед., 2026 год, факт"),
+      metric(2, "ЮУрГУ: 88 ед., 2027 год, план"),
+      {
+        id: "f5",
+        field: "referenceDescription",
+        label: "Утверждённое описание",
+        text: "Служебное. Анна Иванова",
+      },
+    ],
+  };
+  const [current] = projectEditorSources([inputSource]);
+  const [stale] = projectEditorSources([
+    {
+      ...inputSource,
+      versionId: "v0",
+      facts: [metric(0, "МИДиС: 70 ед., 2027 год, план")],
+    },
+  ]);
+  const [related] = projectEditorSources([
+    {
+      ...inputSource,
+      cardId: "lesson-indicator",
+      type: "custom",
+      title: "Проведённые занятия",
+      facts: [
+        {
+          id: "f1",
+          field: "indicator.actual",
+          label: "Учебные занятия",
+          text: "Показатель «Проведённые занятия», МИДиС: 12 ед.; факт по состоянию на 2027-10-01. Источник: «Сводка».",
+        },
+      ],
+    },
+  ]);
+  const refs = [current, related].map(({ cardId, versionId }) => ({
+    cardId,
+    versionId,
+  }));
+  const guarded: { cardId: string; versionId: string }[][] = [];
+  const wire: string[] = [];
+  const user = actor("author");
+  const service = createEditorRunService({
+    configured: () => true,
+    catalog: async () => ({
+      cards: [],
+      universities: new Map(),
+      sources: [current, related],
+    }),
+    sourceGuards: async (_user, sources) => {
+      guarded.push(sources);
+      return [];
+    },
+    transport: async (messages) => {
+      wire.push(JSON.stringify(messages));
+      return {
+        kind: "result",
+        data: {
+          picks: [
+            { evidenceId: current.facts[0].evidenceId, quote: "Испытания" },
+            {
+              evidenceId: stale.facts[0].evidenceId,
+              quote: stale.facts[0].text,
+            },
+          ],
+          layout: "facts_first",
+          gaps: [],
+        },
+        usage: modelUsage,
+      };
+    },
+  });
+  for (const skill of ["post", "video_script"] as const) {
+    const run = await runToResult(
+      service,
+      user,
+      runCreateSchema.parse({
+        skill,
+        brief: "Учебные занятия МИДиС в 2027 году. Заметка Анны Ивановой.",
+        sources: refs,
+        allowModel: true,
+        idempotencyKey: op(skill),
+      })
+    );
+    assert.equal(run.state, "ready");
+    assert.equal(run.result?.type, skill);
+    assert.match(
+      JSON.stringify(run.result?.data),
+      /МИДиС: 18 ед\., 2027 год, план/u
+    );
+    assert.match(
+      JSON.stringify(run.result?.data),
+      /12 ед\.; факт по состоянию на 2027-10-01/u
+    );
+    assert.doesNotMatch(
+      JSON.stringify(run.result?.data),
+      /61 ед|70 ед|88 ед|Иванов|Служебн/u
+    );
+    assert.ok(
+      run.result?.evidence.some(
+        ({ versionId, quote }) =>
+          versionId === "v1" && quote === "МИДиС: 18 ед., 2027 год, план"
+      )
+    );
+    const saved = await service.resultForSaving(
+      user,
+      run.runId,
+      run.runRevision
+    );
+    assert.deepEqual(saved.proof.sourceRefs, refs);
+    assert.deepEqual(guarded.at(-1), refs);
+  }
+  const localOnly = await runToResult(
+    service,
+    user,
+    runCreateSchema.parse({
+      skill: "post",
+      brief: "Учебные занятия МИДиС в 2027 году",
+      sources: [refs[1]],
+      allowModel: true,
+      idempotencyKey: op("local-only-card"),
+    })
+  );
+  assert.equal(localOnly.state, "ready");
+  assert.match(
+    JSON.stringify(localOnly.result?.data),
+    /12 ед\.; факт по состоянию на 2027-10-01/u
+  );
+  assert.equal(wire.length, 4);
+  assert.match(wire.join("\n"), /Испытания/u);
+  assert.doesNotMatch(
+    wire.join("\n"),
+    /Учебные занятия|Контур обучения|Иванов|Служебн|12 ед|18 ед|61 ед|70 ед|88 ед/u
   );
 });
 
@@ -677,7 +936,11 @@ test("DynamoDB: serialized tool cycle, receipt replay, source version changes an
   await assert.rejects(service.read(admin, run.runId), hasStatus(404));
   await assert.rejects(
     service.start(user, { ...input, idempotencyKey: op("second") }),
-    hasStatus(429)
+    (error: unknown) =>
+      error instanceof WorkspaceError &&
+      error.status === 429 &&
+      "activeRunId" in error &&
+      error.activeRunId === run.runId
   );
   const firstStep = {
     runRevision: run.runRevision,

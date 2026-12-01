@@ -1,8 +1,15 @@
 import { z } from "zod";
+import { universities } from "./data";
 import type { KnowledgeCard } from "./knowledge";
+import {
+  indexKnowledgeFragment,
+  knowledgeQueryTerms,
+  matchKnowledgeTerm,
+} from "./knowledge-query";
 import {
   completeProjectEvidence,
   evidenceSelectionSchema,
+  projectEditorModelSource,
   supportedEditorStatement,
   verifyEditorSelection,
   visibleEditorEvidence,
@@ -103,17 +110,115 @@ const stageExplanations = new Map([
   ["Прототип", "Опытный образец, на котором проверяют замысел."],
   ["Испытания", "Проверка работы и характеристик образца."],
 ]);
+const visualDirections = new Set([
+  "аудитория",
+  "лаборатория",
+  "класс",
+  "кампус",
+  "экран",
+  "титульный кадр",
+  "общий план",
+  "средний план",
+  "крупный план",
+  "панорама",
+  "графика",
+  "инфографика",
+  "заставка",
+  "переход",
+  "кадр с пояснением",
+  "кадр из учебной аудитории",
+  "вид на класс",
+]);
 
 const normalizedWords = (text: string) =>
-  " " + text.normalize("NFKC").toLocaleLowerCase("ru")
-    .replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+  " " +
+  text
+    .normalize("NFKC")
+    .toLocaleLowerCase("ru")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim() +
+  " ";
 
-function referencedMaterialEvidence(material: EditorReadMaterial | null, sources: EditorProjectedSource[]) {
+function referencedMaterialEvidence(
+  material: EditorReadMaterial | null,
+  sources: EditorProjectedSource[]
+) {
   if (!material) return [];
   const contents = normalizedWords(material.text);
-  return visibleEditorEvidence(sources).filter(({ quote, fieldPath }) =>
-    fieldPath !== "title" && quote.length >= 12 && contents.includes(normalizedWords(quote))
-  ).slice(0, 8);
+  return visibleEditorEvidence(sources)
+    .filter(
+      ({ quote, fieldPath }) =>
+        fieldPath !== "title" &&
+        quote.length >= 12 &&
+        contents.includes(normalizedWords(quote))
+    )
+    .slice(0, 8);
+}
+
+const localFactKinds =
+  /^(?:structuredMetrics\.\d+|verifiedFacts\.\d+|indicator\.(?:plan|actual)|document\.identity)$/u;
+const yearPattern = /\b(?:19|20|21)\d{2}\b|\b2200\b/gu;
+const universityNames = universities.map(({ shortName, fullName }) => ({
+  shortName: normalizedWords(shortName),
+  fullName: normalizedWords(fullName),
+}));
+
+function localFactPeriod(evidence: EditorEvidence) {
+  if (evidence.fieldPath === "document.identity")
+    return / от (\d{4})-\d{2}-\d{2}\.$/u.exec(evidence.quote)?.[1];
+  if (evidence.fieldPath.startsWith("indicator."))
+    return /(?:план к|по состоянию на) (\d{4})-\d{2}-\d{2}/u.exec(
+      evidence.quote
+    )?.[1];
+  return /^.+: .+ .+, (\d{4}) год, (?:план|факт)$/u.exec(evidence.quote)?.[1];
+}
+
+function selectLocalEditorFacts(
+  input: RunInput,
+  sources: EditorProjectedSource[]
+) {
+  if (input.skill === "gaps" || input.skill === "interview") return [];
+  const years = new Set(input.brief.match(yearPattern) ?? []);
+  const brief = normalizedWords(input.brief);
+  const requestedUniversities = universityNames.filter(
+    ({ shortName, fullName }) =>
+      brief.includes(shortName) || brief.includes(fullName)
+  );
+  const terms = knowledgeQueryTerms(input.brief).filter((words) =>
+    words.some((word) => word.length >= 4 && /\p{L}/u.test(word))
+  );
+  return sources
+    .flatMap((source) => {
+      const candidates = visibleEditorEvidence([source]).flatMap((evidence) => {
+        if (!localFactKinds.test(evidence.fieldPath)) return [];
+        const period = localFactPeriod(evidence);
+        if (!period || (years.size && !years.has(period))) return [];
+        // Check the measurement's scope, excluding the reference to its confirming document.
+        const scope = normalizedWords(evidence.quote.split(":")[0]);
+        const scopeNames = universityNames.filter(
+          ({ shortName, fullName }) =>
+            scope.includes(shortName) || scope.includes(fullName)
+        );
+        if (
+          requestedUniversities.length &&
+          scopeNames.length &&
+          !scopeNames.some((name) => requestedUniversities.includes(name))
+        )
+          return [];
+        const topic = indexKnowledgeFragment(evidence.label);
+        const score = terms.filter(
+          (term) => matchKnowledgeTerm(topic, term) >= 0
+        ).length;
+        return [{ evidence, score }];
+      });
+      const hasTopicMatch = candidates.some(({ score }) => score > 0);
+      return candidates
+        .filter(({ score }) => !hasTopicMatch || score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 3)
+        .map(({ evidence }) => evidence);
+    })
+    .slice(0, 8);
 }
 
 function renderAdaptation(
@@ -134,20 +239,28 @@ function renderAdaptation(
     const { durationSeconds, scenes } = material.videoTiming;
     const timing = scenes.length
       ? scenes
-      : [{ startSeconds: 0, endSeconds: durationSeconds }];
+      : [{ startSeconds: 0, endSeconds: durationSeconds, shot: "" }];
     const chunks = [profile.opening, ...lines, profile.question];
     return {
       type: "video_script",
       data: {
         title,
         durationSeconds,
-        scenes: timing.map((scene, index) => {
+        scenes: timing.map(({ startSeconds, endSeconds, shot = "" }, index) => {
           const first = Math.ceil((index * chunks.length) / timing.length);
           const last = Math.ceil(((index + 1) * chunks.length) / timing.length);
           const text = wholeLines(chunks.slice(first, last), 4_000);
+          const keepShot =
+            visualDirections.has(shot.toLocaleLowerCase("ru")) ||
+            evidence.some(({ quote }) => quote === shot);
           return {
-            ...scene,
-            shot: index === 0 ? "Титульный кадр" : "Кадр с пояснением",
+            startSeconds,
+            endSeconds,
+            shot: keepShot
+              ? shot
+              : index === 0
+                ? "Титульный кадр"
+                : "Кадр с пояснением",
             line: text || profile.question,
             caption:
               index === 0
@@ -194,8 +307,15 @@ export function buildEditorAdaptationFallback(
   const profile = audienceProfiles[editorAudienceProfile(input.audience)];
   const available = visibleEditorEvidence(scoped);
   const preferred = available.filter(({ fieldPath }) => fieldPath !== "title");
-  const prioritized = new Map(referencedMaterialEvidence(material, scoped).map((item) => [item.evidenceId, item]));
-  for (const item of preferred.sort((a, b) => rank(a, profile.layout) - rank(b, profile.layout)))
+  const prioritized = new Map(
+    referencedMaterialEvidence(material, scoped).map((item) => [
+      item.evidenceId,
+      item,
+    ])
+  );
+  for (const item of preferred.sort(
+    (a, b) => rank(a, profile.layout) - rank(b, profile.layout)
+  ))
     prioritized.set(item.evidenceId, item);
   const picks = [...prioritized.values()]
     .slice(0, 8)
@@ -224,13 +344,27 @@ export function arrangeEditorResult(
 ): EditorResult {
   const valid = verifyEditorSelection(plan.picks, sources);
   const selectedIds = new Set(valid.map(({ cardId }) => cardId));
+  const selectedSources = fullSources.filter(
+    (source) =>
+      selectedIds.has(source.cardId) ||
+      (input.sources.some(
+        ({ cardId, versionId }) =>
+          cardId === source.cardId && versionId === source.versionId
+      ) &&
+        !projectEditorModelSource(source).facts.length)
+  );
   // Match exact approved statements against the input on the server. They need
   // not be part of the provider's restricted vocabulary, and the input cannot
   // turn any new or edited claim into a fact.
-  const matched = input.skill === "explain"
-    ? referencedMaterialEvidence(material, fullSources.filter(({ cardId }) => selectedIds.has(cardId)))
-    : [];
-  const evidence = completeProjectEvidence([...valid, ...matched], fullSources);
+  const matched =
+    input.skill === "explain"
+      ? referencedMaterialEvidence(material, selectedSources)
+      : [];
+  const localFacts = selectLocalEditorFacts(input, selectedSources);
+  const evidence = completeProjectEvidence(
+    [...valid, ...matched, ...localFacts],
+    fullSources
+  );
   const unverified = plan.picks.some(
     (pick) =>
       !valid.some((item) => item.evidenceId === pick.evidenceId) ||
@@ -278,14 +412,18 @@ export function arrangeEditorResult(
     .filter((item) => item.fieldPath !== "title")
     .map((item) => {
       const prefix = involved.length > 1 ? item.title + ". " : "";
-      const explanation = input.skill === "explain" && audience === "applicants" && item.fieldPath === "readinessStage"
-        ? stageExplanations.get(item.quote)
-        : undefined;
+      const explanation =
+        input.skill === "explain" &&
+        audience === "applicants" &&
+        item.fieldPath === "readinessStage"
+          ? stageExplanations.get(item.quote)
+          : undefined;
       return (
         prefix +
         item.label +
         " — " +
-        (statements.get(item.evidenceId) ?? item.quote) + (explanation ? ". " + explanation : "")
+        (statements.get(item.evidenceId) ?? item.quote) +
+        (explanation ? ". " + explanation : "")
       );
     });
   const base = { evidence, gaps, proposals: [] };
@@ -437,15 +575,22 @@ export function arrangeEditorResult(
     }
     case "explain": {
       const adaptation = renderAdaptation(
-          draftTitle,
-          evidenceText,
-          evidence,
-          audience,
-          material
+        draftTitle,
+        evidenceText,
+        evidence,
+        audience,
+        material
+      );
+      if (
+        adaptation.type === "video_script" &&
+        adaptation.data.scenes.some(
+          ({ line, startSeconds, endSeconds }) =>
+            line.trim().split(/\s+/u).length > (endSeconds - startSeconds) * 3
+        )
+      )
+        gaps.push(
+          "Проверьте темп чтения и при необходимости сократите реплики."
         );
-      if (adaptation.type === "video_script" && adaptation.data.scenes.some(({ line, startSeconds, endSeconds }) =>
-        line.trim().split(/\s+/u).length > (endSeconds - startSeconds) * 3
-      )) gaps.push("Проверьте темп чтения и при необходимости сократите реплики.");
       return { ...base, ...adaptation };
     }
     case "gaps":

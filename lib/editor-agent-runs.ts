@@ -3,6 +3,7 @@ import type { SessionUser } from "./auth";
 import {
   editorLeaseMs,
   editorQuota,
+  editorRunKey,
   editorRunSeconds,
   editorStartBudget,
   editorStartFailure,
@@ -82,7 +83,6 @@ import type {
 } from "./editor-workspace-types";
 import { runCreateSchema, type RunInput } from "./validation/editor-workspace";
 
-const runKey = (id: string) => "run#" + id;
 const instructionVersion = "1.3.0-2";
 const skillVersion = "1.3.0-1";
 const isTerminal = (state: EditorRunState) =>
@@ -184,7 +184,7 @@ function ack(run: RunRecord): RunAck {
   };
 }
 async function readRun(user: SessionUser, id: string, now: number) {
-  const run = await workspaceGet<RunRecord>(user.id, runKey(id), now);
+  const run = await workspaceGet<RunRecord>(user.id, editorRunKey(id), now);
   if (!run) throw missingWorkspaceItem();
   return run;
 }
@@ -428,7 +428,7 @@ export function createEditorRunService(
       const expiresAt = ttlSeconds(editorRunSeconds, now);
       const run: RunRecord = {
         ownerId: user.id,
-        key: runKey(runId),
+        key: editorRunKey(runId),
         runId,
         expiresAt,
         runRevision: 1,
@@ -507,9 +507,14 @@ export function createEditorRunService(
         run.state === "running" && (run.lease?.expiresMs ?? 0) <= now;
       const sourceChanged =
         run.state === "ready" && !(await checkedRunResult(user, run, deps));
+      if (sourceChanged || run.errorCode === "sources_changed")
+        throw new WorkspaceError(
+          409,
+          "sources_changed",
+          "Основания обновились. Начните новый запуск."
+        );
       if (
         !expiredLease &&
-        !sourceChanged &&
         run.state !== "failed" &&
         run.state !== "needs_input"
       )
@@ -704,6 +709,22 @@ export function createEditorRunService(
           return terminal(localAdaptation(run, catalog, material));
         if (!deps.configured())
           return terminal(stageFailed(run, "model_unavailable"));
+        if (run.input.sources.length && run.input.skill !== "gaps") {
+          const local = arrangeEditorResult(
+            run.input,
+            { picks: [], layout: "facts_first", gaps: [] },
+            [],
+            catalog.cards,
+            working.known,
+            material
+          );
+          if (local.evidence.length) {
+            local.gaps.push(
+              "Материал собран локально из подтверждённых полей выбранных карточек."
+            );
+            return terminal(resultWithSources(run, local, working.known, true));
+          }
+        }
         if (run.input.skill !== "gaps")
           return terminal({
             ...stageNeedsInput(run),
@@ -825,7 +846,11 @@ export function createEditorRunService(
         // Sources and any caller-supplied material may change while Yandex runs.
         const latest = await deps.catalog(user, signal);
         const currentMaterial = await deps.material(user, run.input);
-        runContext(latest, { ...locked, tools: toolState }, starting);
+        const latestContext = runContext(
+          latest,
+          { ...locked, tools: toolState },
+          starting
+        );
         signal.throwIfAborted();
         if (!reply) {
           next = localAdaptation(locked, latest, currentMaterial);
@@ -893,7 +918,7 @@ export function createEditorRunService(
                 result.evidence.some((item) => item.evidenceId === proof)
               )
             );
-            next = resultWithSources(locked, result, latestProof);
+            next = resultWithSources(locked, result, latestContext.known);
           } else {
             next = stageFailed(locked, "model_invalid");
           }

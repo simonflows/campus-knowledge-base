@@ -64,7 +64,11 @@ export async function workspaceRoute(
   } catch (error) {
     if (error instanceof WorkspaceError) {
       return workspaceJson(
-        { error: error.message, errorCode: error.code },
+        {
+          error: error.message,
+          errorCode: error.code,
+          ...(error.activeRunId && { activeRunId: error.activeRunId }),
+        },
         error.status
       );
     }

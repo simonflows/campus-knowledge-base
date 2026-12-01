@@ -105,7 +105,7 @@ export type EditorReadMaterial =
       text: string;
       videoTiming?: {
         durationSeconds: number;
-        scenes: { startSeconds: number; endSeconds: number }[];
+        scenes: { startSeconds: number; endSeconds: number; shot?: string }[];
       };
     }
   | {
@@ -142,9 +142,10 @@ export async function resolveEditorMaterial(
       ...(video && {
         videoTiming: {
           durationSeconds: video.durationSeconds,
-          scenes: video.scenes.map(({ startSeconds, endSeconds }) => ({
+          scenes: video.scenes.map(({ startSeconds, endSeconds, shot }) => ({
             startSeconds,
             endSeconds,
+            shot,
           })),
         },
       }),
@@ -240,9 +241,18 @@ const modelRef = ({ cardId, versionId }: EditorSourceRef) => ({
   versionId: opaqueId(cardId + "\0" + versionId),
 });
 
-const modelCardTypes = new Set(["project", "laboratory", "campus", "university", "custom"]);
-const modelSources = (sources: EditorProjectedSource[]) => sources.filter(({ type }) => modelCardTypes.has(type))
-  .map(projectEditorModelSource).filter(({ facts }) => facts.length);
+const modelCardTypes = new Set([
+  "project",
+  "laboratory",
+  "campus",
+  "university",
+  "custom",
+]);
+const modelSources = (sources: EditorProjectedSource[]) =>
+  sources
+    .filter(({ type }) => modelCardTypes.has(type))
+    .map(projectEditorModelSource)
+    .filter(({ facts }) => facts.length);
 
 const simpleSource = ({
   cardId,
@@ -290,7 +300,12 @@ export function executeEditorToolCalls(
   const scoped = {
     ...catalog,
     sources: modelSources(selected.length ? selected : catalog.sources),
-    universities: new Map([...catalog.universities].map(([cardId, ids]) => [cardId, ids.filter((id) => getUniversityById(id))])),
+    universities: new Map(
+      [...catalog.universities].map(([cardId, ids]) => [
+        cardId,
+        ids.filter((id) => getUniversityById(id)),
+      ])
+    ),
   };
   for (const { id, name, args } of calls) {
     if (!allowed.has(name) || next.exchanges.some((item) => item.id === id))
@@ -489,7 +504,9 @@ export function initiallyOfferedSources(
   input: RunInput,
   material?: EditorReadMaterial | null
 ) {
-  const query = [input.brief, material?.text.slice(0, 3_000)].filter(Boolean).join(" ");
+  const query = [input.brief, material?.text.slice(0, 3_000)]
+    .filter(Boolean)
+    .join(" ");
   return input.sources.length
     ? currentSelectedSources(catalog, input.sources)
     : query
@@ -502,7 +519,9 @@ export function editorSourceMenu(sources: EditorProjectedSource[]) {
 }
 
 export function editorModelFacts(sources: EditorProjectedSource[]) {
-  return sources.flatMap((source) => source.facts.map((fact) => ({ ...modelRef(source), ...fact })));
+  return sources.flatMap((source) =>
+    source.facts.map((fact) => ({ ...modelRef(source), ...fact }))
+  );
 }
 export function editorFinalSources(
   catalog: EditorCatalog,

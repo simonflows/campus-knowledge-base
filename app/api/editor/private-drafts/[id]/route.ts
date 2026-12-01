@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { after } from "next/server";
 import { z } from "zod";
 import { editorRuns } from "@/lib/editor-agent-runs";
@@ -161,7 +162,7 @@ export async function PATCH(request: Request, { params }: Context) {
           ? result.data
           : null;
     const parsed = parseWorkspace(draftDataSchemas[draft.type], input.data);
-    if (!expected || JSON.stringify(expected) !== JSON.stringify(parsed))
+    if (!expected || !isDeepStrictEqual(expected, parsed))
       throw new WorkspaceError(
         409,
         "proposal_incompatible",

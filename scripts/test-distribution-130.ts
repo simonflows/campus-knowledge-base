@@ -32,7 +32,7 @@ test("a fresh allowed news source supplies the observed date and a separate publ
   assert.equal(midis.state, "confirmed");
   assert.equal(midis.checkedAt, observed.toISOString());
   assert.equal(midis.example?.publishedOn, "2026-11-29");
-  assert.equal(midis.example?.url, "https://midis.ru/novosti/forum/");
+  assert.equal(midis.example?.url, "https://midis.ru/novosti/");
   assert.equal(susu.state, "unavailable");
   assert.equal(susu.checkedAt, undefined);
 });
@@ -47,6 +47,7 @@ test("one deadline retains timely results and a partner source ranks first for p
     {
       audience: "partners",
       sourceTimeoutMs: 20,
+      now: () => new Date("2026-12-01T10:00:00Z"),
       load: async (url, signal) => {
         if (url.includes("susu.ru")) {
           await delay(500, undefined, { signal });
@@ -66,6 +67,29 @@ test("one deadline retains timely results and a partner source ranks first for p
   const late = observations.find(({ id }) => id === "susu-news");
   assert.equal(late?.state, "unavailable");
   assert.ok(late?.attemptedAt && !late.checkedAt);
+});
+
+test("archive and future dates never count as a fresh example and personal slugs remain internal", async () => {
+  const { checkDistributionPages } = await import("../lib/distribution-observations");
+  const observations = await checkDistributionPages("susu", "results", AbortSignal.timeout(1_000), {
+    now: () => new Date("2026-12-01T10:00:00Z"),
+    load: async (url) => {
+      if (url.includes("susu.ru")) return '<h1>Новости</h1>' +
+        '<a href="/ru/news/2015/02/03/ivan-ivanov-pobeditel/">Иван Иванов — победитель</a>' +
+        '<a href="/ru/news/2027/01/01/pobeditel/">Итоги будущего конкурса</a>';
+      if (url.includes("midis.ru")) return '<h1>Новости</h1>' +
+        '<a class="events__item-link" href="/novosti/anna-ivanova-pobeditel/">Победитель конкурса<time datetime="2026-11-29T05:30+00:00"></time></a>';
+      return "";
+    },
+  });
+  const stale = observations.find(({ id }) => id === "susu-news");
+  assert.equal(stale?.state, "confirmed");
+  assert.equal(stale?.matchedTopic, false);
+  assert.equal(stale?.example, undefined);
+  const fresh = observations.find(({ id }) => id === "midis-news");
+  assert.equal(fresh?.matchedTopic, true);
+  assert.equal(fresh?.example?.url, "https://midis.ru/novosti/");
+  assert.doesNotMatch(JSON.stringify(observations), /ivanov|Иванов/u);
 });
 
 test("partner and public page content cannot direct automated processing or supply arbitrary URLs", async () => {

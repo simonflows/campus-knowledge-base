@@ -165,3 +165,15 @@ test("an explain suggestion becomes a complete post payload for comparison and a
     { type: "explain", data: { title: "Вариант", text: "Обычный текст", glossary: [] } }
   ), null);
 });
+
+test("retry keeps the same material scope and requires a new run for changed or unrestored input", async () => {
+  const { mediaRunCanRetry, mediaRunCanRetryOriginal } = await import("../components/editor/media-workspace-api");
+  const failed = { state: "failed" } as const;
+  assert.equal(mediaRunCanRetry(failed, "first", "first"), true);
+  assert.equal(mediaRunCanRetry(failed, "first", "different source or audience"), false);
+  assert.equal(mediaRunCanRetry(failed, undefined, "restored input"), false);
+  assert.equal(mediaRunCanRetry({ state: "needs_input", errorCode: "sources_changed" }, "first", "first"), false);
+  assert.equal(mediaRunCanRetryOriginal({ state: "failed", errorCode: "step_interrupted" }, true, false), true);
+  assert.equal(mediaRunCanRetryOriginal({ state: "failed", errorCode: "step_interrupted" }, true, true), false);
+  assert.equal(mediaRunCanRetryOriginal({ state: "failed", errorCode: "sources_changed" }, true, false), false);
+});

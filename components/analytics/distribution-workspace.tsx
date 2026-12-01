@@ -165,7 +165,7 @@ function ObservedSource({
               ? "Открыть для сверки"
               : "Открыть источник"}
           </PublicLink>
-          {entry.example && (
+          {entry.example && entry.example.url !== entry.url && (
             <PublicLink href={entry.example.url}>
               Пример новости
               {entry.example.publishedOn
@@ -174,6 +174,9 @@ function ObservedSource({
             </PublicLink>
           )}
         </div>
+        {entry.example?.url === entry.url && entry.example.publishedOn && <p className={styles.when}>
+          Дата примера в рубрике <time dateTime={entry.example.publishedOn}>{entry.example.publishedOn.split("-").reverse().join(".")}</time>
+        </p>}
         {entry.checkedAt && (
           <p className={styles.when}>
             Последняя успешная проверка{" "}

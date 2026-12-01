@@ -4,6 +4,7 @@ import type {
   EditorToolDefinition,
 } from "./editor-agent-transport";
 import { maxEditorOutputTokens } from "./editor-agent-transport";
+import type { EditorRunState } from "./editor-workspace-types";
 import {
   epochSeconds,
   ttlSeconds,
@@ -22,8 +23,10 @@ export const maxEditorActiveMs = 75_000;
 const maxInputTokens = 12_000;
 const maxCalls = 4;
 const activeKey = "quota#active";
+export const editorRunKey = (id: string) => "run#" + id;
 type DailyUse = WorkspaceRow & { count: number };
 type ActiveRun = WorkspaceRow & { runId: string };
+type ActiveRunRecord = ActiveRun & { state: EditorRunState };
 
 export const editorQuota = () =>
   new WorkspaceError(429, "run_quota", "Достигнут лимит запусков редактора.");
@@ -103,12 +106,24 @@ export async function editorStartFailure(
     workspaceGet<DailyUse>(ownerId, dailyKey(now), now),
     workspaceGet<DailyUse>(workspaceSiteOwner, dailyKey(now), now),
   ]);
-  if (active && active.runId !== runId)
+  if (active && active.runId !== runId) {
+    const pinned = await workspaceGet<ActiveRunRecord>(
+      ownerId,
+      editorRunKey(active.runId),
+      now
+    );
+    const activeRunId =
+      pinned?.runId === active.runId &&
+      (pinned.state === "pending" || pinned.state === "running")
+        ? pinned.runId
+        : undefined;
     throw new WorkspaceError(
       429,
       "run_active",
-      "Завершите или отмените текущий запуск."
+      "Завершите или отмените текущий запуск.",
+      activeRunId
     );
+  }
   if ((user?.count ?? 0) >= 10 || (site?.count ?? 0) >= 100)
     throw editorQuota();
 }

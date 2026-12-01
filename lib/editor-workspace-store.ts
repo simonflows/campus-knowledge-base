@@ -20,7 +20,8 @@ export class WorkspaceError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
-    message: string
+    message: string,
+    readonly activeRunId?: string
   ) {
     super(message);
   }
