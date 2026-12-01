@@ -253,6 +253,17 @@ test("a final freeze receipt blocks resurrection and preserves transfer receipts
   db.data.set("editor-workspace", rows);
   const before = await captureDatabase({ client: db.client, endpoint: sourceEndpoint });
   rows[0].deletedAt = { S: timestamp.toISOString() };
+  rows.push(row("deleted#shared", { deletedAt: rows[0].deletedAt, cleanupComplete: { BOOL: false } }));
+  rows[2].active = { N: "0" };
+  const interrupted = await captureDatabase({ client: db.client, endpoint: sourceEndpoint });
+  assert(!JSON.stringify(interrupted).includes("private text"), "exclude deleted content even while asynchronous cleanup is pending");
+  verifyWorkspaceRecovery(interrupted, interrupted.sha256);
+  const pendingDest = database();
+  await restoreDatabase({ client: pendingDest.client, endpoint: recoveryEndpoint, archive: interrupted,
+    target: { disasterRecovery: true, finalSnapshotSha256: interrupted.sha256 } });
+  const pendingRow = pendingDest.data.get("editor-workspace")!.find(item => item.key.S === "revision#shared#000001");
+  assert.deepEqual(pendingRow, { ownerId: { S: "qa-owner" }, key: { S: "revision#shared#000001" }, byteCharge: { N: "1024" } });
+  rows.pop();
   rows.splice(1, 1, row("deleted#shared", { deletedAt: rows[0].deletedAt, cleanupComplete: { BOOL: true } }));
   rows[2].bytes = rows[3].bytes = { N: "7168" };
   rows[2].active = { N: "0" };

@@ -354,6 +354,23 @@ function checkTableItems(name: TableName, items: ArchiveItem[]) {
   }
 }
 
+function stripDeletedRevisionContents(items: ArchiveItem[]) {
+  const deleted = new Set<string>();
+  for (const row of items) {
+    const key = archiveText(row.key);
+    if (key.startsWith("deleted#")) deleted.add(JSON.stringify([archiveText(row.ownerId), key.slice(8)]));
+  }
+  return items.map(row => {
+    const key = archiveText(row.key);
+    if (!key.startsWith("revision#")) return row;
+    const id = key.slice(9, key.lastIndexOf("#"));
+    if (!deleted.has(JSON.stringify([archiveText(row.ownerId), id]))) return row;
+    // The pending cleaner needs only its conditional key and original quota charge.
+    archiveCount(row.byteCharge);
+    return { ownerId: row.ownerId, key: row.key, byteCharge: row.byteCharge };
+  });
+}
+
 function addBudget(budget: { rows: number; bytes: number }, item: ArchiveItem) {
   const bytes = Buffer.byteLength(canonicalJson(item), "utf8");
   budget.rows++;
@@ -464,11 +481,12 @@ export async function captureDatabase({
       const ttlAttribute = TABLE_SCHEMAS[name].ttlAttribute;
       // TTL deletion is asynchronous. Preserve permanent and nonnumeric rows,
       // and compare numeric expiry with the same instant on every page.
-      const items = await scan(client, name, name, budget, ttlAttribute ? {
+      const captured = await scan(client, name, name, budget, ttlAttribute ? {
         FilterExpression: "NOT (attribute_type(#expiresAt, :numberType) AND #expiresAt <= :cutoff)",
         ExpressionAttributeNames: { "#expiresAt": ttlAttribute },
         ExpressionAttributeValues: { ":numberType": { S: "N" }, ":cutoff": cutoff },
       } : undefined, true);
+      const items = name === "editor-workspace" ? stripDeletedRevisionContents(captured) : captured;
       const body = { name, schema, count: items.length, items };
       tables.push({ ...body, sha256: checksum(body) });
     }
