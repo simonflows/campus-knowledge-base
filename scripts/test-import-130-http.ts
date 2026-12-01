@@ -20,7 +20,6 @@ test(
   async () => {
     const marker = await requireFixtureDatabase();
     const fixture = installPilotFixture();
-    const dev = process.env.CAMPUS_QA_IMPORT_DEV === "yes";
     const inherited = Object.fromEntries(
       [
         "PATH",
@@ -41,7 +40,7 @@ test(
       process.execPath,
       [
         path.join("node_modules", "next", "dist", "bin", "next"),
-        dev ? "dev" : "start",
+        "start",
         "-H",
         host,
         "-p",
@@ -50,14 +49,13 @@ test(
       {
         env: {
           ...inherited,
-          NODE_ENV: dev ? "development" : "production",
+          NODE_ENV: "production",
           CAMPUS_DEMO_LOGIN: "false",
           CAMPUS_LOCAL_DEMO: "false",
           USE_DATABASE: "true",
           CAMPUS_PUBLIC_ORIGIN: base,
           CAMPUS_EDITOR_WORKSPACE_ENABLED: "true",
           NEXT_TELEMETRY_DISABLED: "1",
-          ...(dev && { CAMPUS_FULL_LOCAL_DEMO: "true" }),
         },
         stdio: "inherit",
         windowsHide: true,
@@ -154,7 +152,13 @@ test(
         await context.addCookies(
           admin.split("; ").map((entry) => {
             const [name, ...value] = entry.split("=");
-          return { name, value: value.join("="), domain: host, path: "/", secure: true };
+            return {
+              name,
+              value: value.join("="),
+              domain: host,
+              path: "/",
+              secure: true,
+            };
           })
         );
         const page = await context.newPage();
@@ -166,8 +170,16 @@ test(
           mimeType: "text/plain",
           buffer: bytes,
         });
+        const upload = page.waitForResponse(
+          (response) =>
+            response.url() === base + "/api/knowledge/import" &&
+            response.request().method() === "POST"
+        );
         await page.getByRole("button", { name: "Показать выдержки" }).click();
-        await page.getByRole("heading", { name: title }).waitFor();
+        const uploaded = await upload;
+        assert.equal(uploaded.status(), 201);
+        assert.equal((await uploaded.json()).dataClass, "shareable");
+        await page.getByText(title, { exact: true }).waitFor();
         await page
           .getByRole("button", { name: "Сохранить личного кандидата" })
           .click();
@@ -176,7 +188,8 @@ test(
           !(await getAllKnowledgeCards()).some((card) => card.title === title)
         );
         const editorLink = await page
-          .getByRole("link", { name: "Открыть личный материал" })
+          .locator('a[href^="/editor?draft="]')
+          .filter({ hasText: "Открыть личный материал" })
           .getAttribute("href");
         const draftId = new URL(editorLink!, base).searchParams.get("draft");
         assert.ok(draftId);

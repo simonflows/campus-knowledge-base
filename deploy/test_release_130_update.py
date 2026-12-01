@@ -25,7 +25,7 @@ class WorkspaceCutoverTests(unittest.TestCase):
         self.failure = None
 
     def run_command(self, args, **kwargs):
-        for marker in ["--new-editor-workspace", "scripts/verify-workspace-storage.ts"]:
+        for marker in ["--new-editor-workspace", "scripts/verify-workspace-storage.ts", "scripts/check-empty-workspace.ts"]:
             if marker in args:
                 self.calls.append(marker)
                 self.assertFalse(self.fixture.running and not self.fixture.frozen)
@@ -56,7 +56,7 @@ class WorkspaceCutoverTests(unittest.TestCase):
         proof = json.loads(self.fixture.accepted.read_text())
         self.assertTrue(proof["workspaceRestored"])
         self.assertEqual((len(proof["baselineTableCounts"]), len(proof["frozenTableCounts"])), (11, 12))
-        self.assertEqual(self.calls, ["--new-editor-workspace", "expanded-snapshot", "expanded-verify", "expanded-restore", "scripts/verify-workspace-storage.ts"])
+        self.assertEqual(self.calls, ["--new-editor-workspace", "expanded-snapshot", "expanded-verify", "expanded-restore", "scripts/verify-workspace-storage.ts", "scripts/check-empty-workspace.ts"])
         self.assertIn('CAMPUS_EDITOR_WORKSPACE_ENABLED: "true"', (self.fixture.work / "image.override.yml").read_text())
 
     def test_failed_migration_can_reopen_the_previous_writer(self):
@@ -78,3 +78,10 @@ class WorkspaceCutoverTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.case.release.main()
         self.case.assert_maintenance(self.fixture)
+
+    def test_existing_transient_row_or_missing_ttl_keeps_the_fence_closed(self):
+        self.failure = "scripts/check-empty-workspace.ts"
+        with self.assertRaises(RuntimeError):
+            self.case.release.main()
+        self.assertFalse(self.case.fence.exists())
+        self.assertEqual(self.case.old_starts, 1)

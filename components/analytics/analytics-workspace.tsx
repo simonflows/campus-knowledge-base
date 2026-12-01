@@ -21,6 +21,7 @@ import {
   Building2,
   ClipboardList,
   Copy,
+  Compass,
   ExternalLink,
   FileText,
   FlaskConical,
@@ -65,6 +66,7 @@ type AnalyticsWorkspaceProps = {
   dbAvailable: boolean;
   flashAssistAvailable?: boolean;
   dynamicExamples?: string[];
+  distributionAvailable?: boolean;
 };
 
 type ViewMode = "table" | "list";
@@ -544,6 +546,7 @@ export function AnalyticsWorkspace({
   dbAvailable,
   flashAssistAvailable = false,
   dynamicExamples = [],
+  distributionAvailable = false,
 }: AnalyticsWorkspaceProps) {
   const workspaceRequest = useWorkspaceRequest();
   const demo = useWorkspaceMode() === "demo";
@@ -678,6 +681,12 @@ export function AnalyticsWorkspace({
       >
         <MastheadCount count={cardsCount} label="карточек в базе" />
       </WorkspaceMasthead>
+
+      {distributionAvailable && !demo && <div className="mb-4">
+        <Link href="/analytics?tab=distribution" className={buttonVariants({ variant: "outline" })}>
+          <Compass data-icon="inline-start" aria-hidden="true" /> Где рассказать
+        </Link>
+      </div>}
 
       {!demo && <StrategyAnalytics />}
 

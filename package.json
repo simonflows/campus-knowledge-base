@@ -47,8 +47,8 @@
     "test:100": "node --import tsx --test scripts/test-*-100*.ts scripts/test-knowledge-folder-filter.ts",
     "test:110": "node --import tsx --test scripts/test-fact-format-110.ts scripts/test-release-110.ts",
     "test:ui:110": "node --import tsx --test scripts/test-assistant-motion-110.ts scripts/test-assistant-hydration-110.ts scripts/test-ui-110.ts",
-    "test:130": "node --import tsx --test scripts/test-editor-130-core.ts scripts/test-ui-editor-130.ts scripts/test-import-130-parser.ts scripts/test-import-130-candidates.ts",
-    "test:fixture:130": "cross-env CAMPUS_EDITOR_WORKSPACE_ENABLED=true node --import tsx --test --test-concurrency=1 scripts/test-editor-130-db.ts scripts/test-import-130-handoff.ts scripts/test-editor-130-http.ts",
+    "test:130": "node --import tsx --test scripts/test-editor-130-core.ts scripts/test-ui-editor-130.ts scripts/test-import-130-parser.ts scripts/test-import-130-candidates.ts scripts/test-distribution-130.ts",
+    "test:fixture:130": "cross-env CAMPUS_EDITOR_WORKSPACE_ENABLED=true node --import tsx --test --test-concurrency=1 scripts/test-editor-130-db.ts scripts/test-import-130-handoff.ts scripts/test-import-130-edit.ts scripts/test-editor-130-http.ts scripts/test-import-130-http.ts",
     "test:120": "node --import tsx --test scripts/test-strategy-120.ts scripts/test-strategy-120-routes.ts scripts/test-strategy-sources-120.ts scripts/test-strategy-analytics-120.ts scripts/test-strategy-ui-120.ts scripts/test-source-fallback-120.ts",
     "test:ui:120": "node --import tsx --test scripts/test-ambient-120.ts scripts/test-masthead-120.ts"
   },

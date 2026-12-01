@@ -165,6 +165,42 @@ export async function currentImportTarget(
   return card;
 }
 
+export async function assertImportPlacement(
+  user: SessionUser,
+  data: Pick<KnowledgeCandidate, "cardType" | "folderId">
+) {
+  const placements = listImportPlacements(user, await getAllCardTypes());
+  if (
+    !placements.some(
+      ({ cardType, folderId }) =>
+        cardType === data.cardType && folderId === data.folderId
+    )
+  )
+    throw new WorkspaceError(
+      403,
+      "placement_forbidden",
+      "Этот тип или папка недоступны для импорта."
+    );
+}
+
+export function assertImportTargetPlacement(
+  user: SessionUser,
+  target: KnowledgeCard,
+  data: Pick<KnowledgeCandidate, "cardType" | "folderId">
+) {
+  const basis = visibleImportBasis(user, target);
+  if (!basis) throw missingWorkspaceItem();
+  if (
+    candidateCardType(basis) !== data.cardType ||
+    basis.folderId !== data.folderId
+  )
+    throw new WorkspaceError(
+      409,
+      "target_placement_changed",
+      "Используйте тип и папку выбранной карточки."
+    );
+}
+
 const normalize = (value: string) =>
   value
     .normalize("NFKC")
@@ -355,18 +391,13 @@ export async function validateEditorImportCandidate(
         "Выдержка не совпадает с выбранным местом в документе."
       );
   }
-  if (
-    !listImportPlacements(user, await getAllCardTypes()).some(
-      (item) =>
-        item.cardType === data.cardType && item.folderId === data.folderId
-    )
-  )
-    throw new WorkspaceError(
-      403,
-      "placement_forbidden",
-      "Этот тип или папка недоступны для импорта."
+  await assertImportPlacement(user, data);
+  if (data.match)
+    assertImportTargetPlacement(
+      user,
+      await currentImportTarget(user, data.match),
+      data
     );
-  if (data.match) await currentImportTarget(user, data.match);
 }
 
 export function roleAllowsImportCard(

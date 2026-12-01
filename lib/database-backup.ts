@@ -3,6 +3,8 @@ import { open } from "node:fs/promises";
 import {
   CreateTableCommand,
   DescribeTableCommand,
+  UpdateTimeToLiveCommand,
+  DescribeTimeToLiveCommand,
   type DynamoDBClient,
   ListTablesCommand,
   PutItemCommand,
@@ -113,7 +115,7 @@ type ArchiveBody = Omit<z.infer<typeof archiveEnvelopeSchema>, "tables" | "sha25
 };
 export type DatabaseArchive = ArchiveBody & { sha256: string };
 type DatabaseConnection = { client: DynamoDBClient; endpoint: string };
-type RestoreTarget = { prefix?: string; disasterRecovery?: boolean };
+type RestoreTarget = { prefix?: string; disasterRecovery?: boolean; finalSnapshotSha256?: string };
 type TargetTable = { table: ArchivedTable; name: string };
 type ScanFilter = Pick<ScanCommandInput, "FilterExpression" | "ExpressionAttributeNames" | "ExpressionAttributeValues">;
 
@@ -336,7 +338,8 @@ function isDurable(table: TableName, item: ArchiveItem) {
   rowId(table, item);
   const key = (item.key as { S: string }).S;
   if (/^(draft#|revision#|deleted#|handoff#)/.test(key) || key === "quota#storage") return true;
-  if (/^(run#|op#|import-preview#|quota#day#)/.test(key) || key === "quota#active") return false;
+  if (/^(quota#day#|op#import-quota-|op#distribution-check-)/.test(key)) return true;
+  if (/^(run#|op#|import-preview#)/.test(key) || key === "quota#active") return false;
   // Unknown record types require an explicit retention decision before archiving.
   invalid();
 }
@@ -500,7 +503,7 @@ async function preflightTarget(client: DynamoDBClient, prefix: string, tables: T
   }
 }
 
-async function populateTarget(client: DynamoDBClient, tables: TargetTable[]) {
+async function populateTarget(client: DynamoDBClient, tables: TargetTable[], restoreTtl: boolean) {
   for (const { table, name } of tables) {
     await client.send(new CreateTableCommand({
       TableName: name,
@@ -510,6 +513,16 @@ async function populateTarget(client: DynamoDBClient, tables: TargetTable[]) {
       BillingMode: "PAY_PER_REQUEST",
     }), commandOptions());
     await waitUntilTableExists({ client, maxWaitTime: 120 }, { TableName: name });
+    const ttl = TABLE_SCHEMAS[table.name].ttlAttribute;
+    if (restoreTtl && ttl) {
+      await client.send(new UpdateTimeToLiveCommand({
+        TableName: name, TimeToLiveSpecification: { AttributeName: ttl, Enabled: true },
+      }), commandOptions());
+      const observed = (await client.send(new DescribeTimeToLiveCommand({ TableName: name }), commandOptions())).TimeToLiveDescription;
+      if (observed?.AttributeName !== ttl || !["ENABLING", "ENABLED"].includes(observed.TimeToLiveStatus ?? "")) {
+        throw new DatabaseBackupError("target-verification");
+      }
+    }
   }
   for (const { table, name } of tables) {
     for (const item of table.items) {
@@ -523,6 +536,77 @@ async function populateTarget(client: DynamoDBClient, tables: TargetTable[]) {
   }
 }
 
+function archiveText(value: ArchiveValue | undefined) {
+  if (!value || !("S" in value) || !value.S) invalid();
+  return value.S;
+}
+
+function archiveCount(value: ArchiveValue | undefined) {
+  if (!value || !("N" in value)) invalid();
+  const count = Number(value.N);
+  if (!Number.isSafeInteger(count) || count < 0) invalid();
+  return count;
+}
+
+/** Before promoting a private workspace verify ownership, deletion, evidence
+ * of idempotent transfers, and storage accounting in the final frozen state. */
+export function verifyWorkspaceRecovery(archive: DatabaseArchive, finalSnapshotSha256: string) {
+  if (archive.version !== 2 || !sha256Pattern.test(finalSnapshotSha256) || archive.sha256 !== finalSnapshotSha256) {
+    throw new DatabaseBackupError("unsafe-target");
+  }
+  const workspace = archive.tables.find(table => table.name === "editor-workspace");
+  if (!workspace) invalid();
+  const owners = new Map<string, Map<string, ArchiveItem>>();
+  for (const item of workspace.items) {
+    const owner = archiveText(item.ownerId);
+    if (!owners.has(owner)) owners.set(owner, new Map());
+    owners.get(owner)!.set(archiveText(item.key), item);
+  }
+  let total = 0;
+  for (const [owner, records] of owners) {
+    if (owner === "!editor-workspace") continue;
+    let active = 0, chargedRevisions = 0;
+    const requests = new Set<string>(), intents = new Set<string>();
+    for (const [key, row] of records) {
+      if (key.startsWith("draft#")) {
+        const id = key.slice(6);
+        if (archiveText(row.id) !== id) invalid();
+        const deleted = records.get("deleted#" + id);
+        if (row.deletedAt || deleted) {
+          if (!deleted || archiveText(row.deletedAt) !== archiveText(deleted.deletedAt)) invalid();
+        } else {
+          active++;
+          const revision = archiveCount(row.revision);
+          if (!records.has("revision#" + id + "#" + String(revision).padStart(6, "0"))) invalid();
+        }
+      } else if (key.startsWith("deleted#")) {
+        const head = records.get("draft#" + key.slice(8));
+        if (!head || archiveText(head.deletedAt) !== archiveText(row.deletedAt)) invalid();
+      } else if (key.startsWith("revision#")) {
+        const head = records.get("draft#" + key.slice(9, key.lastIndexOf("#")));
+        if (!head) invalid();
+        chargedRevisions += archiveCount(row.byteCharge);
+      } else if (key.startsWith("handoff#")) {
+        const result = checksum({ result: row.result, fingerprint: row.fingerprint });
+        if (!row.result || !row.fingerprint) invalid();
+        if (key.startsWith("handoff#op#")) requests.add(result);
+        else if (key.startsWith("handoff#intent#")) intents.add(result);
+        else invalid();
+      } else if (key !== "quota#storage") {
+        archiveCount(row.count);
+      }
+    }
+    if ([...requests].some(value => !intents.has(value)) || [...intents].some(value => !requests.has(value))) invalid();
+    const quota = records.get("quota#storage");
+    const bytes = quota ? archiveCount(quota.bytes) : 0;
+    if ((quota?.active ? archiveCount(quota.active) : 0) !== active || bytes < chargedRevisions ||
+      (!quota && [...records.keys()].some(key => /^(draft#|deleted#|revision#|handoff#)/.test(key)))) invalid();
+    total += bytes;
+  }
+  const site = owners.get("!editor-workspace")?.get("quota#storage");
+  if ((site ? archiveCount(site.bytes) : 0) !== total) invalid();
+}
+
 export async function restoreDatabase({
   client, endpoint, target, archive: input,
 }: DatabaseConnection & { target: RestoreTarget; archive: unknown }) {
@@ -533,10 +617,10 @@ export async function restoreDatabase({
   const separateDatabase = target.disasterRecovery === true && target.prefix === undefined
     && targetSha256 !== archive.sourceSha256;
   if (!explicitPrefix && !separateDatabase) throw new DatabaseBackupError("unsafe-target");
-  // Only an isolated restore can include personal data until deletions after the
-  // archive cutoff have been reconciled against an independent live ledger.
+  // The trusted digest comes from a separately retained final freeze receipt.
+  // Without that receipt a historical private snapshot stays quarantined.
   if (separateDatabase && archive.tables.some(t => t.name === "editor-workspace" && t.count > 0)) {
-    throw new DatabaseBackupError("unsafe-target");
+    verifyWorkspaceRecovery(archive, target.finalSnapshotSha256 ?? "");
   }
   const tables = archive.tables.map((table) => ({ table, name: prefix + table.name }));
 
@@ -547,7 +631,7 @@ export async function restoreDatabase({
     throw new DatabaseBackupError("target-read");
   }
   try {
-    await populateTarget(client, tables);
+    await populateTarget(client, tables, archive.version === 2);
   } catch {
     throw new DatabaseBackupError("target-write");
   }

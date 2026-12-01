@@ -4,6 +4,7 @@ import { staffDirectory } from "./account-directory";
 import {
   areCardOwnerIdsAssignable,
   canAssignCardOwner,
+  canCreateOrganizationCard,
   cardRequestOwners,
   getUserOwnershipLabel,
   isCardOwner,
@@ -12,7 +13,8 @@ import {
   type SessionUser,
 } from "./auth";
 import {
-  candidateCardType,
+  assertImportPlacement,
+  assertImportTargetPlacement,
   currentImportTarget,
   importCanRequest,
   listImportPlacements,
@@ -183,7 +185,12 @@ async function prepareImportedCard(
   const placementAllowed = listImportPlacements(user, types).some(
     (item) => item.cardType === type && item.folderId === card.folderId
   );
-  if (!placementAllowed || !roleAllowsImportCard(user, card.type))
+  if (
+    !placementAllowed ||
+    !roleAllowsImportCard(user, card.type) ||
+    (card.organizationScope &&
+      !canCreateOrganizationCard(card.organizationScope, card))
+  )
     throw new WorkspaceError(
       403,
       "placement_forbidden",
@@ -416,6 +423,7 @@ export async function handoffImportCandidate(
       data.match.versionId !== intent.target.versionId
     )
       throw workspaceVersionConflict();
+    await assertImportPlacement(user, data);
     const target = await currentImportTarget(user, intent.target);
     if (!importCanRequest(user, target))
       throw new WorkspaceError(
@@ -423,15 +431,7 @@ export async function handoffImportCandidate(
         "edit_request_forbidden",
         "Запросить правку этой карточки нельзя с текущими правами."
       );
-    if (
-      candidateCardType(target) !== data.cardType ||
-      target.folderId !== data.folderId
-    )
-      throw new WorkspaceError(
-        409,
-        "target_placement_changed",
-        "Тип или папка карточки изменились."
-      );
+    assertImportTargetPlacement(user, target, data);
     const directory = await staffDirectory();
     const result = {
       action: "request_edit",

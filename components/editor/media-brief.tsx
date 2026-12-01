@@ -231,6 +231,8 @@ export function MediaBrief({
   onBack,
   onManual,
   onGenerated,
+  resume,
+  onRunId,
 }: {
   type: MaterialType;
   source?: SourceLink;
@@ -239,6 +241,8 @@ export function MediaBrief({
   onBack: (filled: boolean) => void;
   onManual: (material: Material, sources: EditorSourceSummary[]) => void;
   onGenerated: (generated: GeneratedMaterial) => void;
+  resume?: EditorRunDto;
+  onRunId: (id: string) => void;
 }) {
   const request = useWorkspaceRequest();
   const options = mediaOption(type);
@@ -250,7 +254,8 @@ export function MediaBrief({
   const [selected, setSelected] = useState<EditorSourceSummary[]>([]);
   const [ownMaterial, setOwnMaterial] = useState("");
   const [allowModel, setAllowModel] = useState(false);
-  const [run, setRun] = useState<EditorRunDto>();
+  const [run, setRun] = useState(resume);
+  const [suspended, setSuspended] = useState(Boolean(resume));
   const [pendingAction, setPendingAction] = useState(false);
   const [issue, setIssue] = useState("");
   const keys = useRef<OperationKeys>(new Map());
@@ -270,7 +275,7 @@ export function MediaBrief({
     titleRef.current?.focus();
   }, []);
   useEffect(() => {
-    if (!run || !active) return;
+    if (!run || !active || suspended) return;
     let activeEffect = true;
     const controller = new AbortController();
     const route = `${runPath}/${encodeURIComponent(run.runId)}`;
@@ -330,7 +335,7 @@ export function MediaBrief({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [active, request, run]);
+  }, [active, request, run, suspended]);
 
   const submit = async (mode: "local" | "model") => {
     setIssue("");
@@ -392,6 +397,8 @@ export function MediaBrief({
             checked.data
           );
       setRun(next);
+      setSuspended(false);
+      onRunId(next.runId);
     } catch (error) {
       setIssue(
         error instanceof Error
@@ -580,7 +587,8 @@ export function MediaBrief({
         )}
         {active && (
           <div className={styles.actions}>
-            <p role="status">Готовим черновик… {run.stageLabel}</p>
+            <p role="status">{suspended ? "Открыт сохранённый запуск." : `Готовим черновик… ${run.stageLabel}`}</p>
+            {suspended && <Button type="button" onClick={() => setSuspended(false)}>Продолжить подготовку</Button>}
             <Button
               variant="outline"
               type="button"

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
@@ -100,7 +100,9 @@ export function ImportHandoff({
     <section className="grid gap-4">
       <Card>
         <CardHeader>
-          <CardTitle>{draft.data.title}</CardTitle>
+          <CardTitle role="heading" aria-level={2}>
+            {draft.data.title}
+          </CardTitle>
         </CardHeader>
         <CardContent className="grid gap-4">
           <p className="text-sm text-muted-foreground" role="status">
@@ -119,29 +121,19 @@ export function ImportHandoff({
               </Button>
             )}
             {receipt && (
-              <Button
-                variant="outline"
-                nativeButton={false}
-                render={
-                  <Link
-                    href={
-                      "/knowledge?card=" + encodeURIComponent(receipt.cardId)
-                    }
-                  />
-                }
+              <Link
+                className={buttonVariants({ variant: "outline" })}
+                href={"/knowledge?card=" + encodeURIComponent(receipt.cardId)}
               >
                 Открыть карточку
-              </Button>
+              </Link>
             )}
-            <Button
-              variant="outline"
-              nativeButton={false}
-              render={
-                <Link href={"/editor?draft=" + encodeURIComponent(draft.id)} />
-              }
+            <Link
+              className={buttonVariants({ variant: "outline" })}
+              href={"/editor?draft=" + encodeURIComponent(draft.id)}
             >
               Открыть личный материал
-            </Button>
+            </Link>
             {!receipt && active && (
               <Button
                 variant="outline"

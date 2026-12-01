@@ -17,6 +17,7 @@ import {
   CalendarClock,
   CheckCircle2,
   Copy,
+  Compass,
   Download,
   FlaskConical,
   FolderTree,
@@ -61,6 +62,7 @@ import {
 } from "@/lib/knowledge";
 import { isManagedStrategyType } from "@/lib/strategy";
 import { cn } from "@/lib/utils";
+import { distributionHref } from "@/lib/distribution-contract";
 
 type KnowledgeCardDetailProps = {
   card: KnowledgeCard;
@@ -355,6 +357,12 @@ export function KnowledgeCardDetail({
         </Button>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canUseStaffWorkflow(currentUser) && !readOnlyVersion && status === "approved" && (
+            <Button variant="outline" nativeButton={false}
+              render={<AppLink href={distributionHref({ kind: "card", id: card.id })} />}>
+              <Compass data-icon="inline-start" aria-hidden="true" /> Где рассказать
+            </Button>
+          )}
           {mediaEnabled && !readOnlyVersion && status === "approved" && (
             <Button variant="outline" nativeButton={false}
               render={<AppLink href={`/editor?${new URLSearchParams({ source: card.id })}`} />}>

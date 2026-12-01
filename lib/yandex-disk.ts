@@ -162,7 +162,7 @@ export function getCardDiskFolderSegments(card: KnowledgeCard): string[] {
   const path = getFolderPath(card.folderId);
 
   if (path.length > 0) {
-    return path.map((node) => node.name);
+    return path.map((node) => node.diskName ?? node.name);
   }
 
   const customPrefix = `${folderIds.customRoot}/`;
@@ -897,7 +897,7 @@ export function ensureDiskBackupTree(
   const prepare = async () => {
     const token = getToken();
     let layer: { node: KnowledgeFolderNode; segments: string[] }[] =
-      knowledgeTree.map((node) => ({ node, segments: [node.name] }));
+      knowledgeTree.map((node) => ({ node, segments: [node.diskName ?? node.name] }));
     while (layer.length) {
       for (let offset = 0; offset < layer.length; offset += 4) {
         signal.throwIfAborted();
@@ -912,7 +912,7 @@ export function ensureDiskBackupTree(
       layer = layer.flatMap(({ node, segments }) =>
         (node.children ?? []).map((child) => ({
           node: child,
-          segments: [...segments, child.name],
+          segments: [...segments, child.diskName ?? child.name],
         }))
       );
     }

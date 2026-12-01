@@ -67,12 +67,13 @@ async function run(args: string[]) {
   }
 
   const prefix = flags.length === 2 && flags[0] === "--prefix" ? flags[1] : undefined;
-  const disasterRecovery = flags.length === 1 && flags[0] === "--disaster-recovery";
+  const finalSnapshotSha256 = flags.length === 3 && flags[1] === "--final-frozen-sha256" && /^[a-f0-9]{64}$/.test(flags[2]) ? flags[2] : undefined;
+  const disasterRecovery = flags[0] === "--disaster-recovery" && (flags.length === 1 || Boolean(finalSnapshotSha256));
   if (operation === "restore" && (prefix || disasterRecovery)) {
     const archive = await readDatabaseArchive(archivePath);
     const db = connection();
     try {
-      await restoreDatabase({ ...db, target: { prefix, disasterRecovery }, archive });
+      await restoreDatabase({ ...db, target: { prefix, disasterRecovery, finalSnapshotSha256 }, archive });
       status("restored", archive);
     } finally {
       db.client.destroy();

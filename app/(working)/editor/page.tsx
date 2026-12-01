@@ -1,6 +1,7 @@
 import { SmartEditorWorkspace } from "@/components/editor/smart-editor-workspace";
 import { MediaWorkspace } from "@/components/editor/media-workspace";
 import { getSessionUser } from "@/lib/auth-server";
+import { canUseStaffWorkflow } from "@/lib/auth";
 import { StorageUnavailable } from "@/components/storage-unavailable";
 import { getReadableStorageMode } from "@/lib/runtime-storage-policy";
 import { getAllArticles, getCanonicalKnowledgeCards } from "@/lib/models";
@@ -8,7 +9,7 @@ import { publicArticle } from "@/lib/articles";
 import { showFlashAssist } from "@/lib/flash-assist";
 import { getCardVersionId } from "@/lib/knowledge-versions";
 import { getApprovedVersion } from "@/lib/knowledge";
-import { mediaIdSchema, workspaceIdSchema } from "@/lib/validation/editor-workspace";
+import { mediaIdSchema, runIdSchema, workspaceIdSchema } from "@/lib/validation/editor-workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -43,11 +44,14 @@ export default async function EditorPage({ searchParams }: {
   const view = typeof params.view === "string" ? params.view : "";
   const source = sourceCard ? { card: sourceCard, version: sourceVersion } : undefined;
   const privateDraftId = mediaIdSchema.safeParse(initialDocumentId).data;
+  const resumeRunId = mediaEnabled ? runIdSchema.safeParse(params.run).data : undefined;
   const numericRevision = typeof params.revision === "string" && /^[1-9]\d{0,5}$/.test(params.revision) ? Number(params.revision) : undefined;
   const legacyView = view === "article" || view === "history" || view === "library";
 
   if (privateDraftId || view === "personal" || (mediaEnabled && !initialDocumentId && !initialArticleId && !legacyView)) {
     return <MediaWorkspace key={user?.id || "anonymous"} signedIn={signedIn} source={source} canWrite={mediaEnabled}
+      distributionAvailable={canUseStaffWorkflow(user)}
+      resumeRunId={privateDraftId ? undefined : resumeRunId}
       document={privateDraftId ? { id: privateDraftId, revision: numericRevision } : undefined} />;
   }
 

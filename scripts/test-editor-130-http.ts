@@ -8,6 +8,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { installPilotFixture } from "./pilot-fixture";
 import { requireFixtureDatabase, requireFixtureServer } from "./qa-fixture";
+import {
+  createAccountService,
+  type AccountMessage,
+} from "../lib/account-service";
+import { dynamoAccountStore } from "../lib/account-storage";
 
 const host = "127.0.0.2";
 const base = "http://" + host + ":8080";
@@ -25,6 +30,9 @@ test(
       probe.close((error) => (error ? reject(error) : resolve()))
     );
     const people = installPilotFixture();
+    const fixtureSuffix = randomUUID().slice(0, 8);
+    for (const row of people.rows) row.login += "-" + fixtureSuffix;
+    process.env.CAMPUS_PILOT_ACCOUNTS = JSON.stringify(people.rows);
     process.env.CAMPUS_QA_ORIGIN = base;
     const dev = process.env.CAMPUS_QA_EDITOR_DEV === "yes";
     const inherited = Object.fromEntries(
@@ -50,6 +58,7 @@ test(
       CAMPUS_DEMO_LOGIN: "false",
       CAMPUS_LOCAL_DEMO: "false",
       CAMPUS_EDITOR_WORKSPACE_ENABLED: "true",
+      CAMPUS_EMAIL_ACCOUNTS_ENABLED: "true",
       CAMPUS_PUBLIC_ORIGIN: base,
       ...(dev && { CAMPUS_FULL_LOCAL_DEMO: "true" }),
       NEXT_TELEMETRY_DISABLED: "1",
@@ -98,6 +107,35 @@ test(
           }),
         });
         assert.equal(response.status, 200);
+        return response.headers
+          .getSetCookie()
+          .map((cookie) => cookie.split(";")[0])
+          .join("; ");
+      }
+      async function loginIndependentAuthor() {
+        const messages: AccountMessage[] = [];
+        const service = createAccountService(
+          dynamoAccountStore,
+          () => Math.floor(Date.now() / 1000),
+          async (message) => {
+            messages.push(message);
+          }
+        );
+        const email = "qa-editor-" + randomUUID() + "@example.test";
+        const password = "QA-Test-Author!" + randomUUID();
+        await service.startSignup(email);
+        assert.equal(messages.length, 1);
+        await service.finishSignup(messages[0].token, {
+          name: "QA автор редактора",
+          password,
+        });
+        const response = await fetch(base + "/api/auth/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: base },
+          body: JSON.stringify({ method: "email", email, password }),
+        });
+        assert.equal(response.status, 200);
+        assert.equal((await response.json()).user.role, "author");
         return response.headers
           .getSetCookie()
           .map((cookie) => cookie.split(";")[0])
@@ -275,6 +313,24 @@ test(
         );
         const [code] = await once(browser, "exit");
         assert.equal(code, 0, "Editor browser acceptance failed");
+        const [author, otherAuthor] = await Promise.all([
+          loginIndependentAuthor(),
+          loginIndependentAuthor(),
+        ]);
+        const pending = await call(runs, owner, "POST", {
+          ...runInput, mode: "local", idempotencyKey: idempotencyKey(),
+        });
+        assert.equal(pending.status, 201);
+        const { runId: staffResumeId } = await pending.json();
+        const { verifySignedDistributionAndEditor } =
+          await import("./test-editor-130-signed-browser");
+        await verifySignedDistributionAndEditor(base, {
+          staff: owner,
+          author,
+          otherAuthor,
+          guest,
+          staffResumeId,
+        });
       }
     } finally {
       server.kill();

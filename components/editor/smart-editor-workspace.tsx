@@ -32,6 +32,7 @@ import {
   BadgeCheck,
   ChevronDown,
   ClipboardCheck,
+  Compass,
   Files,
   LockKeyhole,
   ScrollText,
@@ -63,6 +64,7 @@ import styles from "./editor-workflow.module.css";
 import "@/app/campus-workspaces.css";
 import { universities } from "@/lib/data";
 import { canUseStaffWorkflow, type SessionUser } from "@/lib/auth";
+import { distributionHref } from "@/lib/distribution-contract";
 import {
   articleBasisLocation,
   hasCurrentArticleBasis,
@@ -1271,6 +1273,11 @@ function EditorSession({
       {showWorkspaceLink && <AppLink href="/editor" className="desk-text-link mb-4">
         К выбору задачи <ArrowRight size={16} aria-hidden="true" />
       </AppLink>}
+      {!demo && canUseApproval && doc && owner && !dirty && (
+        <AppLink className="desk-text-link mb-4 ml-4" href={distributionHref({ kind: "editorial", id: doc.id, revision: doc.revisionId })}>
+          <Compass size={16} aria-hidden="true" /> Где рассказать
+        </AppLink>
+      )}
       {linkOpening && <AiActivity label="Открываем запись" className="mb-3" />}
       {linkError && (
         <Alert className="mb-4">

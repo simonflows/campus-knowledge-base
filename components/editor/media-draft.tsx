@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Copy,
+  Compass,
   History,
   Save,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import { useWorkspaceRequest } from "@/components/demo/workspace-transport";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { distributionHref } from "@/lib/distribution-contract";
 import type {
   EditorDraftDto,
   EditorDraftSummary,
@@ -137,6 +139,7 @@ export function MediaDraft({
   seed,
   requested,
   canWrite,
+  distributionAvailable,
   onBack,
   onSave,
   onDirty,
@@ -145,6 +148,7 @@ export function MediaDraft({
   seed?: DraftSeed;
   requested?: OpenDraft;
   canWrite: boolean;
+  distributionAvailable: boolean;
   onBack: () => void;
   onSave: (draft: EditorDraftDto) => void;
   onDirty: (dirty: boolean) => void;
@@ -521,6 +525,7 @@ export function MediaDraft({
               <label>
                 <span>Редакция</span>
                 <select
+                aria-label="Редакция"
                   value={selectedVersion ?? ""}
                   disabled={busy || (dirty && !historical)}
                   onChange={(event) => {
@@ -591,6 +596,12 @@ export function MediaDraft({
             >
               <ArrowDownToLine aria-hidden="true" /> Скачать .txt
             </Button>
+          {draft && !historical && !dirty && distributionAvailable && (
+            <Button type="button" variant="outline" nativeButton={false}
+              render={<AppLink href={distributionHref({ kind: "draft", id: draft.id, revision: String(draft.revision) })} />}>
+              <Compass data-icon="inline-start" aria-hidden="true" /> Где рассказать
+            </Button>
+          )}
             {canWrite &&
               draft &&
               !historical &&

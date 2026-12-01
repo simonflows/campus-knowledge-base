@@ -1,0 +1,326 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { chromium, type Browser, type Page } from "playwright-core";
+
+type Accounts = {
+  staff: string;
+  author: string;
+  otherAuthor: string;
+  guest: string;
+  staffResumeId: string;
+};
+
+async function openAs(browser: Browser, origin: string, cookieHeader: string) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 900 },
+    reducedMotion: "reduce",
+  });
+  const cookies = cookieHeader.split("; ").map((pair) => {
+    const equals = pair.indexOf("=");
+    return {
+      name: pair.slice(0, equals),
+      value: pair.slice(equals + 1),
+      url: origin.replace(/^http:/u, "https:") + "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "Lax" as const,
+    };
+  });
+  await context.addCookies(cookies);
+  const page = await context.newPage();
+  return { page, context };
+}
+
+async function openChoice(page: Page, origin: string, title: RegExp) {
+  await page.goto(origin + "/editor");
+  await page.getByRole("button", { name: title }).click();
+  await page
+    .getByRole("button", { name: "Написать вручную", exact: true })
+    .waitFor();
+}
+
+async function verifyCopy(page: Page, expected: RegExp) {
+  await page.bringToFront();
+  await page
+    .getByRole("button", { name: "Копировать текст", exact: true })
+    .click();
+  await page.getByText("Текст скопирован", { exact: true }).first().waitFor();
+  assert.match(
+    await page.evaluate(() => navigator.clipboard.readText()),
+    expected
+  );
+}
+
+async function verifyManualDrafts(
+  browser: Browser,
+  origin: string,
+  owner: string,
+  other: string
+) {
+  const { page, context } = await openAs(browser, origin, owner);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+    origin,
+  });
+  const suffix = randomUUID();
+  const postTitle = "QA личный пост " + suffix;
+  const videoTitle = "QA личный сценарий " + suffix;
+  await openChoice(page, origin, /Пост для соцсетей/);
+  await page.getByLabel("Тема", { exact: true }).fill(postTitle);
+  await page.getByLabel("Площадка", { exact: true }).fill("VK");
+  await page
+    .getByLabel("Свой материал или вводные")
+    .fill("Личный текст для проверки");
+  const source = page.getByRole("checkbox", {
+    name: /Виртуальный тренажёр травмпункта/,
+  });
+  await source.check();
+  await page
+    .getByRole("button", { name: "Написать вручную", exact: true })
+    .click();
+  assert.equal(
+    await page.getByLabel("Текст поста").inputValue(),
+    "Личный текст для проверки"
+  );
+  await page
+    .getByRole("button", { name: "Сохранить черновик", exact: true })
+    .click();
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Черновик сохранён" })
+    .waitFor();
+  const post = page.url();
+  assert.match(new URL(post).search, /^\?draft=media-/u);
+  await page.reload();
+  assert.equal(
+    await page.getByLabel("Текст поста").inputValue(),
+    "Личный текст для проверки"
+  );
+  await page
+    .getByRole("link", { name: /Виртуальный тренажёр травмпункта/ })
+    .waitFor();
+  await page.getByLabel("Текст поста").fill("Вторая редакция. МИДиС и ЮУГМУ.");
+  await page
+    .getByRole("button", { name: "Сохранить черновик", exact: true })
+    .click();
+  await page
+    .getByText("Личный материал · редакция 2", { exact: true })
+    .waitFor();
+  await verifyCopy(page, /Вторая редакция\. МИДиС и ЮУГМУ\./u);
+  await page.getByLabel("Редакция", { exact: true }).selectOption("1");
+  await page
+    .getByText("Личный материал · редакция 1", { exact: true })
+    .waitFor();
+  await verifyCopy(page, /^Личный текст для проверки$/u);
+
+  await openChoice(page, origin, /Сценарий ролика/);
+  await page.getByLabel("Тема", { exact: true }).fill(videoTitle);
+  await page
+    .getByRole("button", { name: "Написать вручную", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Добавить сцену", exact: true })
+    .click();
+  await page.getByLabel("Кадр", { exact: true }).fill("Лаборатория");
+  await page
+    .getByLabel("Закадровый текст или реплика")
+    .fill("Совместная разработка МИДиС и ЮУГМУ.");
+  await page.getByLabel("Титр", { exact: true }).fill("Два вуза");
+  await page
+    .getByRole("button", { name: "Сохранить черновик", exact: true })
+    .click();
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Черновик сохранён" })
+    .waitFor();
+  const video = page.url();
+  await page.reload();
+  await page
+    .getByText("Личный материал · редакция 1", { exact: true })
+    .waitFor();
+  await verifyCopy(
+    page,
+    /0–5 с\nКадр: Лаборатория\nРеплика: Совместная разработка МИДиС и ЮУГМУ\.\nТитр: Два вуза/u
+  );
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", {
+      value: () =>
+        Promise.reject(
+          new DOMException("Test permission denial", "NotAllowedError")
+        ),
+      configurable: true,
+    });
+  });
+  await page
+    .getByRole("button", { name: "Копировать текст", exact: true })
+    .click();
+  const fallback = page.getByRole("textbox", { name: "Текст для копирования" });
+  await fallback.waitFor();
+  await page.waitForFunction(() => {
+    const field = document.activeElement;
+    return (
+      field instanceof HTMLTextAreaElement &&
+      field.selectionStart === 0 &&
+      field.selectionEnd === field.value.length
+    );
+  });
+  assert.match(
+    await fallback.inputValue(),
+    /Совместная разработка МИДиС и ЮУГМУ/u
+  );
+  await context.close();
+
+  const outsider = await openAs(browser, origin, other);
+  for (const [url, title] of [
+    [post, postTitle],
+    [video, videoTitle],
+  ]) {
+    await outsider.page.goto(url);
+    await outsider.page
+      .getByRole("alert")
+      .filter({ hasText: /Материал недоступен/ })
+      .waitFor();
+    assert.equal(
+      await outsider.page.getByText(title, { exact: true }).count(),
+      0
+    );
+  }
+  await outsider.context.close();
+}
+
+async function verifyDistribution(
+  browser: Browser,
+  origin: string,
+  auth: Accounts
+) {
+  const url = origin + "/analytics?tab=distribution";
+  const api = origin + "/api/analytics/distribution";
+  const staff = await openAs(browser, origin, auth.staff);
+  await staff.page.goto(origin + "/editor?run=" + encodeURIComponent(auth.staffResumeId));
+  await staff.page.getByRole("button", { name: "Продолжить подготовку", exact: true }).click();
+  await staff.page.getByRole("button", { name: "Открыть результат", exact: true }).waitFor();
+  await staff.page.goto(origin + "/knowledge?card=university-midis");
+  await staff.page
+    .getByRole("link", { name: "Где рассказать", exact: true })
+    .click();
+  await staff.page
+    .getByRole("heading", { name: "Где рассказать", exact: true })
+    .waitFor();
+  const choice = staff.page.getByLabel("Карточка или материал");
+  await staff.page.waitForFunction(
+    () =>
+      (
+        document.querySelector(
+          "#distribution-basis"
+        ) as HTMLSelectElement | null
+      )?.value === "card:university-midis"
+  );
+  assert.equal(await choice.inputValue(), "card:university-midis");
+  assert.equal(
+    await staff.page
+      .getByRole("heading", { name: "Площадки и источники" })
+      .count(),
+    0
+  );
+  await staff.page
+    .getByRole("button", { name: "Показать бриф", exact: true })
+    .click();
+  await staff.page.getByRole("heading", { name: "Перед проверкой" }).waitFor();
+  assert.equal(
+    await staff.page
+      .getByRole("heading", { name: "Площадки и источники" })
+      .count(),
+    0
+  );
+  await staff.page
+    .getByRole("button", { name: "Проверить площадки", exact: true })
+    .click();
+  await staff.page
+    .getByRole("heading", { name: "Площадки и источники" })
+    .waitFor({ timeout: 20_000 });
+  assert.equal(
+    await staff.page
+      .getByText("Подтверждено источником", { exact: true })
+      .count(),
+    2
+  );
+  assert.equal(
+    await staff.page
+      .getByText("Последняя успешная проверка", { exact: false })
+      .count(),
+    2
+  );
+  assert.equal(
+    await staff.page
+      .getByRole("link", { name: "Открыть для сверки", exact: true })
+      .count(),
+    2
+  );
+  await staff.page
+    .getByLabel("Решение для МИДиС", { exact: true })
+    .selectOption("choose");
+  assert.equal(
+    await staff.page
+      .getByLabel("Решение для МИДиС", { exact: true })
+      .inputValue(),
+    "choose"
+  );
+  assert.ok(
+    await staff.page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    )
+  );
+  await staff.context.close();
+
+  const independent = await openAs(browser, origin, auth.author);
+  await independent.page.goto(origin + "/analytics");
+  await independent.page
+    .getByRole("heading", { name: "Сводная аналитика", exact: true })
+    .waitFor();
+  const normalAnalytics = await independent.page.request.post(origin + "/api/analytics", {
+    headers: { Origin: origin },
+    data: { query: "Проекты МИДиС", useAi: false },
+  });
+  assert.equal(normalAnalytics.status(), 200);
+  assert.equal(
+    await independent.page
+      .getByRole("link", { name: "Где рассказать", exact: true })
+      .count(),
+    0
+  );
+  assert.equal((await independent.page.request.get(api)).status(), 403);
+  assert.equal((await independent.page.goto(url))?.status(), 404);
+  await independent.context.close();
+
+  const guest = await openAs(browser, origin, auth.guest);
+  assert.equal((await guest.page.request.get(api)).status(), 403);
+  await guest.page.goto(url);
+  assert.equal(new URL(guest.page.url()).pathname, "/login");
+  await guest.context.close();
+}
+
+export async function verifySignedDistributionAndEditor(
+  origin: string,
+  accounts: Accounts
+) {
+  const browser = await chromium.launch({
+    channel: process.env.CAMPUS_QA_CHROME_CHANNEL || "chrome",
+  });
+  try {
+    await verifyManualDrafts(
+      browser,
+      origin,
+      accounts.author,
+      accounts.otherAuthor
+    );
+    console.log(
+      "Браузер: автор сохранил, открыл и скопировал пост и сценарий; второй автор не видит личный текст."
+    );
+    await verifyDistribution(browser, origin, accounts);
+    console.log(
+      "Браузер: сотрудник проверил две рубрики; автор и гость не получили доступ к вкладке и API."
+    );
+  } finally {
+    await browser.close();
+  }
+}

@@ -143,7 +143,9 @@ export function ImportCandidate({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{proposal.data.title}</CardTitle>
+        <CardTitle role="heading" aria-level={2}>
+          {proposal.data.title}
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <form className="grid gap-4" onSubmit={save}>

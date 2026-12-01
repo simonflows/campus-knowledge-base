@@ -31,6 +31,7 @@ import {
 import type {
   EditorDraftDto,
   EditorDraftSummary,
+  EditorRunDto,
 } from "@/lib/editor-workspace-types";
 import {
   MediaBrief,
@@ -46,12 +47,14 @@ import styles from "./media-workspace.module.css";
 type Props = {
   signedIn: boolean;
   canWrite: boolean;
+  distributionAvailable: boolean;
+  resumeRunId?: string;
   document?: { id: string; revision?: number };
   source?: SourceLink;
 };
 type TaskPanel =
   | { kind: "choose" }
-  | { kind: "brief"; type: MaterialType; working?: WorkingMaterial }
+  | { kind: "brief"; type: MaterialType; working?: WorkingMaterial; resume?: EditorRunDto }
   | {
       kind: "draft";
       seed?: DraftSeed;
@@ -160,6 +163,8 @@ function DraftList({
 export function MediaWorkspace({
   signedIn,
   canWrite,
+  distributionAvailable,
+  resumeRunId,
   document,
   source,
 }: Props) {
@@ -177,6 +182,8 @@ export function MediaWorkspace({
   const [drafts, setDrafts] = useState<List>();
   const [error, setError] = useState("");
   const [loadCount, setLoadCount] = useState(0);
+  const [resumeIssue, setResumeIssue] = useState("");
+  const [resuming, setResuming] = useState(Boolean(signedIn && resumeRunId));
   const [discard, setDiscard] = useState<{ run: () => void }>();
   const chooseHeading = useRef<HTMLHeadingElement>(null);
   const historyHeading = useRef<HTMLHeadingElement>(null);
@@ -222,6 +229,25 @@ export function MediaWorkspace({
       });
     return () => controller.abort();
   }, [authorized, loadCount, request]);
+
+  useEffect(() => {
+    if (!authorized || !resumeRunId) return;
+    const controller = new AbortController();
+    void mediaRequest<EditorRunDto>(request, `/api/editor/agent/runs/${encodeURIComponent(resumeRunId)}`, { signal: controller.signal })
+      .then((run) => {
+        if (controller.signal.aborted) return;
+        if (run.skill === "article") {
+          setResumeIssue("Этот запуск относится к статье. Откройте редактор статей.");
+          return;
+        }
+        setPanel({ kind: "brief", type: run.skill, working: run.workingMaterial, resume: run });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResumeIssue("Запуск недоступен. Выберите задачу заново.");
+      })
+      .finally(() => { if (!controller.signal.aborted) setResuming(false); });
+    return () => controller.abort();
+  }, [authorized, request, resumeRunId]);
 
   const more = async () => {
     if (!drafts?.cursor) return;
@@ -370,8 +396,10 @@ export function MediaWorkspace({
           className={styles.primary}
           aria-label="Рабочее место редактора"
         >
+          {!ended && resuming && <Skeleton className="mb-3 h-12 w-full" aria-label="Открываем запуск" />}
+          {!ended && resumeIssue && <p className={styles.error} role="status">{resumeIssue}</p>}
           <div
-            hidden={section !== "tasks" || (panel.kind !== "choose" && !ended)}
+            hidden={section !== "tasks" || (!ended && (resuming || panel.kind !== "choose"))}
             className={styles.panel}
           >
             <section aria-labelledby="media-choose-heading">
@@ -431,11 +459,15 @@ export function MediaWorkspace({
             <div hidden={section !== "tasks"}>
               {panel.kind === "brief" && (
                 <MediaBrief
-                  key={panel.type}
+                  key={panel.resume?.runId ?? panel.type}
                   type={panel.type}
                   source={source}
                   authorized={authorized}
+                  resume={panel.resume}
                   workingMaterial={panel.working}
+                  onRunId={(runId) => replaceAddress(new URLSearchParams({
+                    run: runId, ...(source && { source: source.card, ...(source.version && { version: source.version }) }),
+                  }).toString())}
                   onBack={(filled) =>
                     filled ? setDiscard({ run: back }) : back()
                   }
@@ -453,6 +485,7 @@ export function MediaWorkspace({
                   seed={panel.seed}
                   requested={panel.requested}
                   canWrite={canWrite}
+                  distributionAvailable={distributionAvailable}
                   onBack={() => guard(back)}
                   onSave={onSaved}
                   onDirty={setDirty}

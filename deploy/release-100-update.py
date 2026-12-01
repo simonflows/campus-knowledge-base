@@ -837,6 +837,10 @@ def cutover(cleanup, update=UPDATE_100, script=None, baseline_gate=baseline, *, 
         phase = "open-writes"
         run(["systemctl", "stop", UNIT], timeout=120)
         stopped()
+        if update.adds_workspace:
+            phase = "verify-empty-workspace"
+            run(DOCKER_PROBE + ["--env-file", RUNTIME, "-e", "NODE_OPTIONS=", "--entrypoint", "node",
+                image, "--import", "tsx", "scripts/check-empty-workspace.ts"], timeout=45)
         if update.block_old_writer_after_open:
             phase = "seal-writer-fence"
             record(fence, {**identity(revision, image, update.run, update.version), "status": "new-writer-allowed"})
