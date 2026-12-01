@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { AtlasCover } from "@/components/atlas-cover";
 import { HomeSearch } from "@/components/home-search";
+import { HomeResidentLink } from "@/components/home-resident-link";
 import { MotionReveal } from "@/components/motion/motion-reveal";
 import masthead from "@/components/workspace-masthead.module.css";
 import { folderIds, type CampusCard } from "@/lib/knowledge";
@@ -130,8 +131,8 @@ export function HomeDashboard({
   const tools = [
     {
       href: "/editor",
-      title: "Редактор публикаций",
-      text: "Подготовьте черновик статьи из выбранных источников.",
+      title: "Редактор",
+      text: "Подготовьте материал по выбранным источникам.",
       iconMotion: "pen",
       icon: FilePenLine,
     },
@@ -185,7 +186,7 @@ export function HomeDashboard({
       >
         <h1 className={masthead.title} id="campus-title">
           Справочник кампуса{" "}
-          <em className="atlas-hero-title-accent">«Южный Урал»</em>
+          <span className="atlas-hero-title-accent">«Южный Урал»</span>
         </h1>
         <p className="atlas-lead">
           Найдите сведения о вузах, строительстве и лабораториях кампуса.
@@ -262,68 +263,20 @@ export function HomeDashboard({
       </section>
 
       <section
-        className="atlas-resources wrap atlas-wrap"
-        aria-labelledby="work-tools"
-      >
-        <MotionReveal>
-          <div className="atlas-section-heading">
-            <h2 id="work-tools">Рабочие инструменты</h2>
-          </div>
-        </MotionReveal>
-        <div className="atlas-tools atlas-bento-tools">
-          {tools.map(
-            (
-              { href, title, text, iconMotion, icon: Icon },
-              index
-            ) => (
-              <MotionReveal
-                key={href}
-                className="atlas-tool-slot"
-                delayMs={index * 70}
-              >
-                <div className="atlas-tool-card">
-                  <Link href={href} className="atlas-tool-link">
-                    <div className="atlas-tool-top">
-                      <span
-                        className="atlas-tool-icon"
-                        data-icon-motion={iconMotion}
-                      >
-                        <Icon size={20} strokeWidth={1.6} aria-hidden="true" />
-                      </span>
-                      <ArrowUpRight
-                        className="atlas-arrow"
-                        aria-hidden="true"
-                        size={18}
-                      />
-                    </div>
-                    <div className="atlas-tool-body">
-                      <h3>{title}</h3>
-                      <p>{text}</p>
-                    </div>
-                  </Link>
-                </div>
-              </MotionReveal>
-            )
-          )}
-        </div>
-      </section>
-
-      <section
         className="atlas-universities wrap atlas-wrap"
         aria-labelledby="university-heading"
       >
         <MotionReveal>
           <div className="atlas-section-heading">
-            <h2 id="university-heading">Университеты-резиденты</h2>
+            <h2 id="university-heading" tabIndex={-1}>Вузы-резиденты</h2>
           </div>
         </MotionReveal>
         <div className="atlas-bento-universities">
           {universities.map((u, index) => (
             <MotionReveal key={u.id} delayMs={index * 45}>
               <div className="atlas-uni-card">
-                <Link
-                  href={`/knowledge?folder=${encodeURIComponent(`01_universities/${u.id}`)}`}
-                  className="atlas-uni-link"
+                <HomeResidentLink id={u.id}
+                  href={`/knowledge?folder=${encodeURIComponent(folderIds.university(u.id))}`}
                 >
                   <div className="atlas-uni-top">
                     <span
@@ -342,19 +295,19 @@ export function HomeDashboard({
                     <strong>{u.shortName}</strong>
                     <span>{u.fullName}</span>
                   </div>
-                  <div className="atlas-uni-tags" aria-hidden="true">
+                  <div className="atlas-uni-tags">
                     {u.tags.slice(0, 3).map((tag) => (
                       <span key={tag}>{tag}</span>
                     ))}
                   </div>
-                </Link>
+                </HomeResidentLink>
               </div>
             </MotionReveal>
           ))}
           <MotionReveal delayMs={universities.length * 45}>
             <div className="atlas-uni-card atlas-uni-cta">
               <Link
-                href="/knowledge?folder=01_universities"
+                href={`/knowledge?folder=${folderIds.universities}`}
                 className="atlas-uni-link"
               >
                 <div className="atlas-uni-top">
@@ -374,6 +327,37 @@ export function HomeDashboard({
               </Link>
             </div>
           </MotionReveal>
+        </div>
+      </section>
+
+      <section
+        className="atlas-resources wrap atlas-wrap"
+        aria-labelledby="work-tools"
+      >
+        <MotionReveal>
+          <div className="atlas-section-heading">
+            <h2 id="work-tools">Рабочие инструменты</h2>
+          </div>
+        </MotionReveal>
+        <div className="atlas-tools atlas-bento-tools">
+          {tools.map(({ href, title, text, iconMotion, icon: Icon }, index) => (
+            <MotionReveal key={href} className="atlas-tool-slot" delayMs={index * 55}>
+              <div className="atlas-tool-card">
+                <Link href={href} className="atlas-tool-link">
+                  <div className="atlas-tool-top">
+                    <span className="atlas-tool-icon" data-icon-motion={iconMotion}>
+                      <Icon size={20} strokeWidth={1.6} aria-hidden="true" />
+                    </span>
+                    <ArrowUpRight className="atlas-arrow" aria-hidden="true" size={18} />
+                  </div>
+                  <div className="atlas-tool-body">
+                    <h3>{title}</h3>
+                    <p>{text}</p>
+                  </div>
+                </Link>
+              </div>
+            </MotionReveal>
+          ))}
         </div>
       </section>
     </>

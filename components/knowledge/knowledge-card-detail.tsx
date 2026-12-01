@@ -4,7 +4,7 @@ import {
   strategySourceFacts,
 } from "@/lib/strategy-evidence";
 
-import { WorkspaceExternalLink } from "@/components/navigation/workspace-navigation";
+import { AppLink, WorkspaceExternalLink } from "@/components/navigation/workspace-navigation";
 
 import { useWorkspaceRequest } from "@/components/demo/workspace-transport";
 
@@ -24,6 +24,7 @@ import {
   ListChecks,
   Loader2,
   MapPin,
+  FilePenLine,
   ShieldAlert,
   Trash2,
   Users,
@@ -49,7 +50,6 @@ import {
   customFieldTypeLabels,
   getCardStatus,
   getCardTypeLabel,
-  getFolderPathLabel,
   getUniversityName,
   isJointProject,
   placementStatusLabels,
@@ -68,6 +68,7 @@ type KnowledgeCardDetailProps = {
   customTypes: CardTypeWithStats[];
   tree: KnowledgeFolderNode[];
   dbAvailable: boolean;
+  mediaEnabled?: boolean;
   currentUser: SessionUser | null;
   onBack: () => void;
   onOpenFolder: (folderId: string) => void;
@@ -90,7 +91,7 @@ function buildClientCardMarkdown(
     "",
     `- ID: ${card.id}`,
     `- Тип: ${getCardTypeLabel(card, customTypes)}`,
-    `- Папка: ${getFolderPathLabel(card.folderId, tree)}`,
+    `- Папка: ${getFolderDisplayPath(card.folderId, tree)}`,
     `- Статус: ${cardStatusLabels[getCardStatus(card)]}`,
     `- Владельцы: ${card.owners.join(", ")}`,
     "",
@@ -132,7 +133,7 @@ function buildClientCardMarkdown(
       `- Принадлежность: ${card.affiliation}`,
       `- Партнёр: ${card.partner}`,
       `- Руководитель: ${card.head}`,
-      `- Статус: ${placementStatusLabels[card.placementStatus]} (${card.placementDetails})`,
+      `- Статус: ${placementStatusLabels[card.placementStatus] ?? "Статус не указан"} (${card.placementDetails})`,
       "",
       "## Направления и оборудование",
       "",
@@ -259,6 +260,7 @@ export function KnowledgeCardDetail({
   customTypes,
   tree,
   dbAvailable,
+  mediaEnabled = false,
   currentUser,
   onBack,
   onOpenFolder,
@@ -353,6 +355,12 @@ export function KnowledgeCardDetail({
         </Button>
 
         <div className="flex flex-wrap items-center gap-2">
+          {mediaEnabled && !readOnlyVersion && status === "approved" && (
+            <Button variant="outline" nativeButton={false}
+              render={<AppLink href={`/editor?${new URLSearchParams({ source: card.id })}`} />}>
+              <FilePenLine aria-hidden="true" /> Подготовить материал
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -451,7 +459,7 @@ export function KnowledgeCardDetail({
                 )}
               >
                 <MapPin className="h-3 w-3" />
-                {placementStatusLabels[card.placementStatus]}
+                {placementStatusLabels[card.placementStatus] ?? "Статус не указан"}
               </Badge>
             ) : null}
             {card.type === "project" ? (
@@ -670,7 +678,7 @@ export function KnowledgeCardDetail({
                     )}
                   >
                     <MapPin className="h-3 w-3" />
-                    {card.placementDetails}
+                    {card.placementDetails || placementStatusLabels[card.placementStatus] || "Статус не указан"}
                   </span>
                 </Field>
               </dl>

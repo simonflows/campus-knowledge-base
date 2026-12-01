@@ -137,7 +137,7 @@ export const universities: University[] = [
       "Единственный частный вуз-резидент: промышленный и сервисный дизайн, робот KUKA, VR-среды и геймдев.",
     monogram: "МИ",
     accent: "bg-rose-100 text-rose-700",
-    tags: ["Дизайн", "VR / 3D", "Частный резидент"],
+    tags: ["Дизайн", "VR/3D", "Гостеприимство"],
   },
   {
     id: "susmu",

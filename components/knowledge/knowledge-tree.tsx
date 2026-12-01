@@ -10,6 +10,7 @@ import { getFolderDisplayName } from "./folder-labels";
 import { Badge } from "@/components/ui/badge";
 import {
   getCardsForFolder,
+  folderIds,
   type KnowledgeCard,
   type KnowledgeFolderNode,
 } from "@/lib/knowledge";
@@ -132,7 +133,7 @@ export function KnowledgeTree({
             </span>
           </button>
 
-          {node.name !== "Готовые_статьи" ? (
+          {(!node.universityId || node.id !== folderIds.subfolder(node.universityId, "articles")) ? (
             <Badge
               variant="secondary"
               className="h-5 min-w-5 justify-center px-1.5 text-[10px] text-muted-foreground"
@@ -153,7 +154,7 @@ export function KnowledgeTree({
 
   return (
     <nav aria-label="Дерево базы знаний">
-      <div className="mb-2 flex items-center gap-2 px-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <div className="mb-2 flex items-center gap-2 px-2 text-xs font-semibold text-muted-foreground">
         <FolderOpen className="h-3.5 w-3.5" />
         Папки базы
       </div>

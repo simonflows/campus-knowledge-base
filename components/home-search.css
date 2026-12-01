@@ -5,7 +5,7 @@
   transition: border-color 220ms ease;
 }
 .campus-home-search .atlas-search:focus-within {
-  outline: 2px solid var(--atlas-sky);
+  outline: 2px solid #21789b;
   outline-offset: 3px;
 }
 .campus-home-search .atlas-search button svg {
@@ -15,10 +15,10 @@
   transform: translateX(3px);
 }
 .campus-search-examples button {
-  color: #e0e6e4;
+  color: #34566a;
   padding-block: 6px;
   text-decoration: underline;
-  text-decoration-color: #799096;
+  text-decoration-color: #678897;
   text-underline-offset: 4px;
   cursor: pointer;
   transition:
@@ -26,11 +26,11 @@
     text-decoration-color 180ms ease;
 }
 .campus-search-examples button:is(:hover, :focus-visible) {
-  color: #ffc3a0;
-  text-decoration-color: #ffc3a0;
+  color: #124e6a;
+  text-decoration-color: #124e6a;
 }
 .campus-search-examples button:focus-visible {
-  outline: 2px solid var(--atlas-sky);
+  outline: 2px solid #21789b;
   outline-offset: 2px;
   border-radius: 3px;
 }

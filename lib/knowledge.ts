@@ -41,28 +41,28 @@ export const placementStatusLabels: Record<PlacementStatus, string> = {
 export const UNIVERSITY_SUBFOLDERS = [
   {
     key: "passport",
-    name: "Паспорт_и_спикеры",
-    description: "Паспорт вуза, спикеры и официальные формулировки",
+    name: "Паспорт вуза",
+    description: "Основные сведения о вузе и официальные формулировки",
   },
   {
     key: "infrastructure",
-    name: "Инфраструктура_и_лаборатории",
-    description: "Лаборатории, центры и объекты инфраструктуры",
+    name: "Инфраструктура",
+    description: "Лаборатории, центры и другие объекты инфраструктуры",
   },
   {
     key: "products",
-    name: "Продукты_и_проекты",
+    name: "Продукты и проекты",
     description: "Продукты, разработки и проекты вуза",
   },
   {
     key: "partners",
-    name: "Партнёры_и_соглашения",
-    description: "Индустриальные партнёры и соглашения",
+    name: "Партнёры и соглашения",
+    description: "Индустриальные партнёры и соглашения. SEO и геоперсоны",
   },
   {
     key: "articles",
-    name: "Готовые_статьи",
-    description: "Утверждённые материалы для публикации",
+    name: "Готовые статьи",
+    description: "Согласованные статьи для публикации",
   },
 ] as const;
 

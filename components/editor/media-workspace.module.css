@@ -1,0 +1,388 @@
+.workspace {
+  --paper: #fffefa;
+  --line: #d7dddc;
+  --ink-secondary: #516575;
+  --blue: #176387;
+}
+
+.nav,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nav {
+  margin-block: 0 16px;
+}
+
+.navLink {
+  border-radius: var(--radius);
+  color: var(--ink-secondary);
+  padding: 8px 12px;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.navLink:hover {
+  background: #e8eff2;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 30%);
+  align-items: start;
+  gap: clamp(16px, 2vw, 24px);
+}
+
+.primary {
+  min-width: 0;
+}
+
+.panel,
+.sidebar {
+  min-width: 0;
+  padding: clamp(16px, 2vw, 24px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+
+.panel h2,
+.sidebar h2 {
+  color: #142733;
+  font-family: var(--font-heading);
+  font-size: clamp(1.2rem, 3vw, 1.65rem);
+  font-weight: 600;
+  line-height: 1.25;
+  scroll-margin-block-start: 100px;
+}
+
+.panel:focus-within h2:focus {
+  outline: none;
+}
+.panel > section + section,
+.panel > section + a {
+  margin-top: 24px;
+}
+.panel > section h2 {
+  margin-bottom: 12px;
+}
+
+.formats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.taskList {
+  display: grid;
+  gap: 8px;
+}
+
+.option {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 16px;
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fdfcf8;
+  color: #142733;
+  text-align: start;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
+}
+
+.formats .option {
+  grid-template-columns: minmax(0, 1fr) 16px;
+  grid-template-areas: "icon arrow" "label label";
+}
+
+.formats .option > span {
+  grid-area: label;
+}
+.formats .option > svg:first-child {
+  grid-area: icon;
+}
+.formats .option > svg:last-child {
+  grid-area: arrow;
+}
+
+.option > svg,
+.textLink {
+  color: var(--blue);
+}
+.option strong,
+.option small {
+  display: block;
+}
+.option strong {
+  font-weight: 600;
+}
+.option small {
+  margin-top: 4px;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+}
+.option:hover {
+  border-color: #9dbdc9;
+  background: #f0f6f7;
+}
+.option:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.navLink:focus-visible,
+.option:focus-visible,
+.sourceChoice a:focus-visible,
+.sidebar a:focus-visible,
+.draftList a:focus-visible,
+.textLink:focus-visible {
+  outline: 2px solid #21789b;
+  outline-offset: 3px;
+}
+
+.sidebar {
+  scroll-margin-block-start: 100px;
+}
+.sidebar > p,
+.sidebar > a {
+  margin-top: 12px;
+}
+.sidebar > p {
+  font-size: 0.875rem;
+  color: var(--ink-secondary);
+}
+.sidebar > a,
+.textLink,
+.evidence a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--blue);
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sidebar > button {
+  margin-top: 8px;
+}
+
+.draftList {
+  display: grid;
+  margin-block: 12px;
+  gap: 8px;
+}
+.draftList a {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--blue);
+}
+.draftList a:hover {
+  background: #f0f6f7;
+}
+.draftList span {
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+.draftList strong {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.panel > .stack {
+  margin-top: 16px;
+}
+.back {
+  margin: -4px 0 8px -8px;
+}
+.note {
+  margin-block: 6px 0;
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+}
+.error {
+  margin-block: 8px;
+  color: var(--destructive);
+  font-size: 0.9rem;
+}
+
+.field,
+.rows {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+.field > span,
+.sourceFieldset legend,
+.rows h3,
+.bases h3 {
+  font-weight: 600;
+  color: #142733;
+}
+.field > span,
+.historyLinks {
+  font-size: 0.875rem;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.field :is(input, select) {
+  min-height: 40px;
+}
+.field select,
+.historyLinks select {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--input);
+  border-radius: 6px;
+  background: var(--background);
+}
+.field textarea {
+  min-height: 90px;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.search > input {
+  min-width: 0;
+}
+
+.sourceFieldset,
+.row,
+.bases {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.sourceFieldset legend,
+.row legend {
+  padding-inline: 5px;
+}
+.sourceChoices {
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: 8px;
+}
+.sourceChoice,
+.sourceChoice label,
+.consent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sourceChoice label {
+  flex: 1;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 4px;
+  font-size: 0.875rem;
+}
+.sourceChoice + .sourceChoice {
+  border-top: 1px solid var(--line);
+}
+.sourceChoice a {
+  padding: 8px;
+  color: var(--blue);
+}
+.sourceChoice input,
+.consent input {
+  accent-color: var(--blue);
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.consent {
+  align-items: start;
+  font-size: 0.875rem;
+  color: var(--ink-secondary);
+}
+.consent input {
+  margin-top: 3px;
+}
+
+.rows {
+  gap: 10px;
+}
+.row button {
+  align-self: start;
+}
+.bases {
+  display: grid;
+  gap: 12px;
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+}
+.evidence {
+  display: grid;
+  gap: 8px;
+}
+.evidence li {
+  padding-block-start: 8px;
+  border-top: 1px solid var(--line);
+}
+.bullets {
+  list-style: disc;
+  padding-inline-start: 20px;
+}
+.historyLinks {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  color: var(--ink-secondary);
+}
+.historyLinks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 850px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .formats,
+  .pair {
+    grid-template-columns: 1fr;
+  }
+  .formats .option {
+    grid-template-columns: 20px minmax(0, 1fr) 16px;
+    grid-template-areas: "icon label arrow";
+  }
+  .navLink {
+    padding-inline: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .option {
+    transition: none;
+  }
+}

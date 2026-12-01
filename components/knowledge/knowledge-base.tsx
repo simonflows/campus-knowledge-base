@@ -48,6 +48,7 @@ import { KnowledgeCardForm } from "@/components/knowledge/knowledge-card-form";
 import { ImportedDraftNotice } from "@/components/knowledge/imported-draft-notice";
 import { KnowledgeModerationPanel } from "@/components/knowledge/knowledge-moderation-panel";
 import { KnowledgeTree } from "@/components/knowledge/knowledge-tree";
+import { UniversityFolderLinks } from "@/components/knowledge/university-folder-links";
 import { KnowledgeTypeConstructor } from "@/components/knowledge/knowledge-type-constructor";
 import {
   HistoricalKnowledgeVersion,
@@ -72,6 +73,7 @@ import {
   getCardStatus,
   getCardsForFolder,
   getCardTypeLabel,
+  getFolderPath,
   getUniversityFullName,
   isJointProject,
   isJointReferenceForFolder,
@@ -104,6 +106,7 @@ type KnowledgeBaseProps = {
   initialQuery?: string;
   initialFolderArticles?: Pick<ReadyArticle, "id" | "title">[] | null;
   dbAvailable: boolean;
+  mediaEnabled?: boolean;
   currentUser: SessionUser | null;
   ownerCandidates?: CardOwnerCandidate[];
 };
@@ -117,6 +120,7 @@ export function KnowledgeBase({
   initialQuery = "",
   initialFolderArticles,
   dbAvailable,
+  mediaEnabled = false,
   currentUser,
   ownerCandidates,
 }: KnowledgeBaseProps) {
@@ -414,10 +418,7 @@ export function KnowledgeBase({
               <span className="flex items-center gap-2 truncate">
                 <FolderTree className="h-4 w-4 shrink-0 text-primary" />
                 <span className="truncate">
-                  Папка:{" "}
-                  {selectedFolder
-                    ? getFolderDisplayName(selectedFolder)
-                    : "Выбрать"}
+                  Разделы базы знаний
                 </span>
               </span>
               {isMobileTreeOpen ? (
@@ -509,6 +510,7 @@ export function KnowledgeBase({
               customTypes={customTypes}
               tree={tree}
               dbAvailable={dbAvailable}
+              mediaEnabled={mediaEnabled}
               currentUser={currentUser}
               additionalSections={
                 <KnowledgeVersionPanel
@@ -536,7 +538,7 @@ export function KnowledgeBase({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 space-y-1">
                       {(globalSearch || selectedFolderId.includes("/")) && (
-                        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                           {globalSearch ? (
                             <Globe2
                               aria-hidden="true"
@@ -548,10 +550,22 @@ export function KnowledgeBase({
                               className="size-3 shrink-0"
                             />
                           )}
-                          {globalSearch
-                            ? "Во всех папках"
-                            : getFolderDisplayPath(selectedFolderId, tree)}
-                        </p>
+                          {globalSearch ? "Во всех папках" : (
+                            <nav aria-label="Путь к папке">
+                              <ol className="flex flex-wrap gap-x-1.5 gap-y-1">
+                                {getFolderPath(selectedFolderId, tree).map((folder, index) => (
+                                  <li key={folder.id} className="flex items-center gap-1.5">
+                                    {index > 0 && <span aria-hidden="true">/</span>}
+                                    {folder.id === selectedFolderId
+                                      ? <span aria-current="page">{getFolderDisplayName(folder)}</span>
+                                      : <Link className="text-primary underline-offset-2 hover:underline"
+                                        href={`/knowledge?folder=${encodeURIComponent(folder.id)}`}>{getFolderDisplayName(folder)}</Link>}
+                                  </li>
+                                ))}
+                              </ol>
+                            </nav>
+                          )}
+                        </div>
                       )}
                       <h2 className="font-heading text-xl font-semibold tracking-tight break-words sm:text-2xl">
                         {globalSearch
@@ -607,8 +621,18 @@ export function KnowledgeBase({
                           {showForm ? "Скрыть форму" : "Добавить карточку"}
                         </Button>
                       ) : null}
+                      {mediaEnabled && canAddCard && !showingArticles && (
+                        <Button variant="outline" nativeButton={false}
+                          render={<Link href="/knowledge/import" />}>
+                          <FileText aria-hidden="true" /> Разобрать документ
+                        </Button>
+                      )}
                     </div>
                   </div>
+
+                  {!globalSearch && selectedFolder?.kind === "university" && (
+                    <UniversityFolderLinks folder={selectedFolder} />
+                  )}
 
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <div role="status" aria-atomic="true">
@@ -816,7 +840,7 @@ export function KnowledgeBase({
                             ? "Загружаем статьи…"
                             : searchQuery.trim()
                               ? "Ничего не найдено"
-                              : "В этой папке пока нет согласованных статей."}
+                              : "В этом разделе пока нет опубликованных карточек"}
                       </p>
                     )}
                   </CardContent>
@@ -831,13 +855,13 @@ export function KnowledgeBase({
                       <p className="text-sm font-medium">
                         {hasFilters
                           ? "Ничего не найдено"
-                          : "В этой папке пока нет карточек"}
+                          : "В этом разделе пока нет опубликованных карточек"}
                       </p>
-                      <p className="text-xs text-muted-foreground">
-                        {hasFilters
-                          ? "Попробуйте другое название, число или снимите фильтры."
-                          : "Добавьте карточку выбранного типа или создайте новый тип в конструкторе."}
-                      </p>
+                      {hasFilters && (
+                        <p className="text-xs text-muted-foreground">
+                          Попробуйте другое название, число или снимите фильтры.
+                        </p>
+                      )}
                     </div>
                     {canAddCard ? (
                       <Button
@@ -850,12 +874,7 @@ export function KnowledgeBase({
                         <Plus className="h-4 w-4" />
                         Добавить карточку
                       </Button>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        Создавать карточки могут владельцы, PR-команды вузов,
-                        АНО «РИОН», ООО «ЧКК» и администратор базы.
-                      </p>
-                    )}
+                    ) : null}
                   </CardContent>
                 </Card>
               ) : (
@@ -911,10 +930,12 @@ export function KnowledgeBase({
                                   className={cn(
                                     card.placementStatus === "planned"
                                       ? "bg-amber-100 text-amber-700 hover:bg-amber-100"
-                                      : "bg-emerald-100 text-emerald-700 hover:bg-emerald-100"
+                                      : card.placementStatus === "active"
+                                        ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-100"
+                                        : "bg-muted text-muted-foreground"
                                   )}
                                 >
-                                  {placementStatusLabels[card.placementStatus]}
+                                  {placementStatusLabels[card.placementStatus] ?? "Статус не указан"}
                                 </Badge>
                               ) : null}
                               {isJointProject(card) ? (
@@ -960,6 +981,9 @@ export function KnowledgeBase({
                             </div>
 
                             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                              {card.type === "laboratory" && card.placementDetails && (
+                                <span>{card.placementDetails}</span>
+                              )}
                               <span className="inline-flex min-w-0 items-center gap-1.5 break-words">
                                 <Users className="h-3.5 w-3.5 shrink-0" />
                                 {card.owners.join(" · ")}

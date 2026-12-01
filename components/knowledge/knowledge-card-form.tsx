@@ -53,6 +53,7 @@ import {
   knowledgeCardInputSchema,
   type KnowledgeCardInput,
 } from "@/lib/validation/knowledge";
+import type { KnowledgeCandidate } from "@/lib/validation/editor-workspace";
 import { cn } from "@/lib/utils";
 import { UniversityMetricsEditor } from "./university-metrics-editor";
 import { KnowledgeEvidenceFields } from "./knowledge-evidence-fields";
@@ -154,6 +155,10 @@ type KnowledgeCardFormProps = {
     payload: KnowledgeCardInput,
     initial: KnowledgeCard | null
   ) => Promise<KnowledgeCard>;
+  importHandoff?: {
+    candidate: KnowledgeCandidate;
+    submit: (payload: KnowledgeCardInput) => Promise<void>;
+  };
 };
 
 export function KnowledgeCardForm({
@@ -168,6 +173,7 @@ export function KnowledgeCardForm({
   onUpdated,
   onCancel,
   saveCard,
+  importHandoff,
 }: KnowledgeCardFormProps) {
   const workspaceRequest = useWorkspaceRequest();
   const projectCard = initialCard?.type === "project" ? initialCard : null;
@@ -180,6 +186,9 @@ export function KnowledgeCardForm({
   const isEdit = Boolean(initialCard);
   const organizationScope =
     initialCard?.organizationScope ??
+    (importHandoff?.candidate.folderId === folderIds.rioProjects
+      ? "rio"
+      : undefined) ??
     (!isEdit && (currentUser?.role === "rio" || currentUser?.role === "chkk")
       ? currentUser.role
       : undefined);
@@ -206,8 +215,10 @@ export function KnowledgeCardForm({
     staffUniversityId ??
     (defaultFolderId ? getUniversityIdFromFolder(defaultFolderId) : null) ??
     "susu";
-  const initialCustomTypeFromFolder =
-    !initialCard && defaultFolderId === folderIds.chkkParameters
+  const importType = importHandoff?.candidate.cardType;
+  const initialCustomTypeFromFolder = importType?.startsWith("custom:")
+    ? importType.slice("custom:".length)
+    : !initialCard && defaultFolderId === folderIds.chkkParameters
       ? (availableCustomTypes.find(
           (definition) => definition.organizationScope === "chkk"
         )?.id ?? null)
@@ -219,6 +230,11 @@ export function KnowledgeCardForm({
         : null;
   const initialFormType: FormType =
     initialCard?.type ??
+    (importType === "campus" ||
+    importType === "university" ||
+    importType === "laboratory"
+      ? importType
+      : undefined) ??
     (initialCustomTypeFromFolder
       ? "custom"
       : organizationScope === "chkk"
@@ -250,12 +266,15 @@ export function KnowledgeCardForm({
   const [strategyLinks, setStrategyLinks] = useState(() =>
     strategyLinkDrafts(initialCard?.strategyLinks)
   );
-  const [title, setTitle] = useState(initialCard?.title ?? "");
+  const [title, setTitle] = useState(
+    initialCard?.title ?? importHandoff?.candidate.title ?? ""
+  );
   const [owners, setOwners] = useState(initialCard?.owners.join("\n") ?? "");
   const [ownerIds, setOwnerIds] = useState(initialCard?.ownerIds);
   const [ownerAssignmentEdited, setOwnerAssignmentEdited] = useState(false);
   const [folderId, setFolderId] = useState(
     initialCard?.folderId ??
+      importHandoff?.candidate.folderId ??
       (organizationScope === "chkk"
         ? folderIds.campus
         : organizationScope === "rio"
@@ -285,7 +304,10 @@ export function KnowledgeCardForm({
   const [confirmedFigures, setConfirmedFigures] = useState(
     projectCard?.confirmedFigures.join("\n") ?? ""
   );
-  const [isJoint, setIsJoint] = useState(projectCard?.isJoint ?? false);
+  const [isJoint, setIsJoint] = useState(
+    projectCard?.isJoint ??
+      importHandoff?.candidate.folderId === folderIds.joint
+  );
   const projectFolderId = isJoint
     ? folderIds.joint
     : initiatorUniversityId
@@ -296,7 +318,13 @@ export function KnowledgeCardForm({
   );
   const [participantUniversityIds, setParticipantUniversityIds] = useState<
     string[]
-  >(projectCard?.participantUniversityIds ?? []);
+  >(
+    projectCard?.participantUniversityIds ??
+      (importHandoff?.candidate.folderId === folderIds.joint &&
+      staffUniversityId
+        ? [staffUniversityId]
+        : [])
+  );
   const [affiliation, setAffiliation] = useState(
     laboratoryCard?.affiliation ?? ""
   );
@@ -342,7 +370,11 @@ export function KnowledgeCardForm({
     campusCard?.stopList.join("\n") ?? ""
   );
   const [referenceDescription, setReferenceDescription] = useState(
-    initialCard?.referenceDescription ?? ""
+    initialCard?.referenceDescription ??
+      importHandoff?.candidate.fields.find(
+        ({ path }) => path === "referenceDescription"
+      )?.value ??
+      ""
   );
   const [stopFormula, setStopFormula] = useState(
     initialCard?.stopFormula ?? ""
@@ -380,7 +412,9 @@ export function KnowledgeCardForm({
     ? initialCard.type === "custom"
       ? (selectedCustomType?.name ?? knowledgeCardTypeLabels.custom)
       : knowledgeCardTypeLabels[initialCard.type]
-    : "";
+    : type === "custom"
+      ? (selectedCustomType?.name ?? knowledgeCardTypeLabels.custom)
+      : knowledgeCardTypeLabels[type];
 
   const handleTypeChange = (value: string) => {
     if (isEdit) return;
@@ -757,6 +791,21 @@ export function KnowledgeCardForm({
 
     setIsSaving(true);
 
+    if (importHandoff) {
+      try {
+        await importHandoff.submit(cardPayload);
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Не удалось передать карточку.";
+        setFormError(message);
+      } finally {
+        setIsSaving(false);
+      }
+      return;
+    }
+
     if (saveCard) {
       try {
         const card = await saveCard(cardPayload, initialCard);
@@ -853,22 +902,26 @@ export function KnowledgeCardForm({
       <CardHeader className="flex flex-row items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <CardTitle className="font-heading text-xl">
-            {saveCard
-              ? isEdit
-                ? "Редактирование учебной карточки"
-                : "Новая учебная карточка"
-              : isEdit
-                ? "Редактирование официальной карточки"
-                : "Новая официальная карточка"}
+            {importHandoff
+              ? "Карточка на согласование"
+              : saveCard
+                ? isEdit
+                  ? "Редактирование учебной карточки"
+                  : "Новая учебная карточка"
+                : isEdit
+                  ? "Редактирование официальной карточки"
+                  : "Новая официальная карточка"}
           </CardTitle>
           <CardDescription>
-            {saveCard
-              ? "Изменения остаются в этом браузере. Карточку можно согласовать в учебном режиме."
-              : isEdit
-                ? "Правки сохраняются в карточку. Чужие утверждённые карточки доступны только для запроса правки."
-                : currentUser?.role === "university_pr"
-                  ? "Карточка сохранится черновиком и уйдёт координатору на подтверждение. В официальные данные она попадёт только после одобрения."
-                  : "Сохранение доступно только при заполнении обязательных полей. Новые карточки проходят проверку координатора."}
+            {importHandoff
+              ? "Проверьте поля и заполните пробелы. Координатор получит карточку и выбранные выдержки."
+              : saveCard
+                ? "Изменения остаются в этом браузере. Карточку можно согласовать в учебном режиме."
+                : isEdit
+                  ? "Правки сохраняются в карточку. Чужие утверждённые карточки доступны только для запроса правки."
+                  : currentUser?.role === "university_pr"
+                    ? "Карточка сохранится черновиком и уйдёт координатору на подтверждение. В официальные данные она попадёт только после одобрения."
+                    : "Сохранение доступно только при заполнении обязательных полей. Новые карточки проходят проверку координатора."}
           </CardDescription>
         </div>
         <Button
@@ -897,7 +950,7 @@ export function KnowledgeCardForm({
               <label className="text-sm font-medium" htmlFor="card-type">
                 Тип карточки
               </label>
-              {isEdit ? (
+              {isEdit || importHandoff ? (
                 <Input id="card-type" value={typeLabel} disabled />
               ) : (
                 <select
@@ -1777,7 +1830,7 @@ export function KnowledgeCardForm({
               <Plus className="h-4 w-4" />
               {isSaving
                 ? "Сохраняем..."
-                : strategyType
+                : strategyType || importHandoff
                   ? "Отправить на подтверждение"
                   : isEdit
                     ? "Сохранить изменения"

@@ -105,6 +105,9 @@ type Props = {
   flashAssistAvailable: boolean;
   initialDocumentId?: string;
   initialArticleId?: string;
+  initialSurface?: "history" | "library";
+  initialSource?: AssistSourceVersion;
+  showWorkspaceLink?: boolean;
 };
 type SelectedFragment = { chunkId?: string; start: number; end: number };
 type AssistSourceVersion = { cardId: string; versionId: string; title: string };
@@ -307,6 +310,9 @@ function EditorSession({
   flashAssistAvailable,
   initialDocumentId,
   initialArticleId,
+  initialSurface,
+  initialSource,
+  showWorkspaceLink,
 }: Props) {
   const request = useWorkspaceRequest();
   const demo = useWorkspaceMode() === "demo";
@@ -317,7 +323,7 @@ function EditorSession({
     [articles, setArticles] = useState(initialArticles),
     [legacy, setLegacy] = useState<ReadyArticle[]>([]);
   const [surface, setSurface] = useState<"write" | "history" | "library">(
-    initialArticleId || !currentUser || currentUser.role === "guest" ? "library" : "write"
+    initialArticleId || !currentUser || currentUser.role === "guest" ? "library" : initialSurface ?? "write"
   );
   const [mobileDrafts, setMobileDrafts] = useState(false);
   const draftHeading = useRef<HTMLHeadingElement>(null);
@@ -340,7 +346,10 @@ function EditorSession({
   const [reviewerId, setReviewerId] = useState("");
   const [doc, setDoc] = useState<EditorialDocument | null>(null),
     [content, setContent] = useState<EditorialContent>(() =>
-      blank(currentUser)
+      initialSource
+        ? { ...blank(currentUser), sourceCardIds: [initialSource.cardId], sourceCardTitles: [initialSource.title],
+          sourceVersions: [{ cardId: initialSource.cardId, versionId: initialSource.versionId }] }
+        : blank(currentUser)
     ),
     [baseline, setBaseline] = useState(() =>
       JSON.stringify(blank(currentUser))
@@ -1248,7 +1257,7 @@ function EditorSession({
       <WorkspaceMasthead
         id="editor-page-title"
         icon={SquarePen}
-        title="Умный редактор"
+        title={showWorkspaceLink ? "Редактор" : "Умный редактор"}
         description={currentUser?.role === "author"
           ? "Готовьте личные черновики по официальным данным и проверяйте факты."
           : "Готовьте статьи по официальным данным, проверяйте факты и согласовывайте редакции."}
@@ -1259,6 +1268,9 @@ function EditorSession({
           </AppLink>
         </MastheadCount>
       </WorkspaceMasthead>
+      {showWorkspaceLink && <AppLink href="/editor" className="desk-text-link mb-4">
+        К выбору задачи <ArrowRight size={16} aria-hidden="true" />
+      </AppLink>}
       {linkOpening && <AiActivity label="Открываем запись" className="mb-3" />}
       {linkError && (
         <Alert className="mb-4">
