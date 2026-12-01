@@ -174,9 +174,14 @@ function ObservedSource({
             </PublicLink>
           )}
         </div>
-        {entry.example?.url === entry.url && entry.example.publishedOn && <p className={styles.when}>
-          Дата примера в рубрике <time dateTime={entry.example.publishedOn}>{entry.example.publishedOn.split("-").reverse().join(".")}</time>
-        </p>}
+        {entry.example?.url === entry.url && entry.example.publishedOn && (
+          <p className={styles.when}>
+            Дата примера в рубрике{" "}
+            <time dateTime={entry.example.publishedOn}>
+              {entry.example.publishedOn.split("-").reverse().join(".")}
+            </time>
+          </p>
+        )}
         {entry.checkedAt && (
           <p className={styles.when}>
             Последняя успешная проверка{" "}

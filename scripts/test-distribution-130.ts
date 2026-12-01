@@ -70,18 +70,30 @@ test("one deadline retains timely results and a partner source ranks first for p
 });
 
 test("archive and future dates never count as a fresh example and personal slugs remain internal", async () => {
-  const { checkDistributionPages } = await import("../lib/distribution-observations");
-  const observations = await checkDistributionPages("susu", "results", AbortSignal.timeout(1_000), {
-    now: () => new Date("2026-12-01T10:00:00Z"),
-    load: async (url) => {
-      if (url.includes("susu.ru")) return '<h1>Новости</h1>' +
-        '<a href="/ru/news/2015/02/03/ivan-ivanov-pobeditel/">Иван Иванов — победитель</a>' +
-        '<a href="/ru/news/2027/01/01/pobeditel/">Итоги будущего конкурса</a>';
-      if (url.includes("midis.ru")) return '<h1>Новости</h1>' +
-        '<a class="events__item-link" href="/novosti/anna-ivanova-pobeditel/">Победитель конкурса<time datetime="2026-11-29T05:30+00:00"></time></a>';
-      return "";
-    },
-  });
+  const { checkDistributionPages } =
+    await import("../lib/distribution-observations");
+  const observations = await checkDistributionPages(
+    "susu",
+    "results",
+    AbortSignal.timeout(1_000),
+    {
+      now: () => new Date("2026-12-01T10:00:00Z"),
+      load: async (url) => {
+        if (url.includes("susu.ru"))
+          return (
+            "<h1>Новости</h1>" +
+            '<a href="/ru/news/2015/02/03/ivan-ivanov-pobeditel/">Иван Иванов — победитель</a>' +
+            '<a href="/ru/news/2027/01/01/pobeditel/">Итоги будущего конкурса</a>'
+          );
+        if (url.includes("midis.ru"))
+          return (
+            "<h1>Новости</h1>" +
+            '<a class="events__item-link" href="/novosti/anna-ivanova-pobeditel/">Победитель конкурса<time datetime="2026-11-29T05:30+00:00"></time></a>'
+          );
+        return "";
+      },
+    }
+  );
   const stale = observations.find(({ id }) => id === "susu-news");
   assert.equal(stale?.state, "confirmed");
   assert.equal(stale?.matchedTopic, false);

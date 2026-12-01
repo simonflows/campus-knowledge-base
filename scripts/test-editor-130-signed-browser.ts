@@ -49,33 +49,78 @@ async function verifyCopy(page: Page, expected: RegExp) {
   assert.match(clipboard.replace(/\r\n/gu, "\n"), expected);
 }
 
-async function verifyAppliedExplanation(page: Page, draftUrl: string, revision: number, original: RegExp, adapted: RegExp) {
-  await page.getByRole("button", { name: "Объяснить для другой аудитории", exact: true }).click();
+async function verifyAppliedExplanation(
+  page: Page,
+  draftUrl: string,
+  revision: number,
+  original: RegExp,
+  adapted: RegExp
+) {
+  await page
+    .getByRole("button", {
+      name: "Объяснить для другой аудитории",
+      exact: true,
+    })
+    .click();
   await page.getByLabel("Аудитория", { exact: true }).fill("Абитуриенты");
-  await page.getByRole("checkbox", { name: /Виртуальный тренажёр травмпункта/ }).check();
-  await page.getByRole("checkbox", { name: /Разрешаю передать параметры задачи/ }).check();
-  await page.getByRole("button", { name: "Подготовить черновик", exact: true }).click();
-  await page.getByRole("button", { name: "Открыть результат", exact: true }).click();
-  await page.getByRole("heading", { name: "Сравнение редакций", exact: true }).waitFor();
-  const before = page.getByRole("textbox", { name: `Сохранённая редакция ${revision}` });
-  const after = page.getByRole("textbox", { name: "Предлагаемая редакция", exact: true });
+  await page
+    .getByRole("checkbox", { name: /Виртуальный тренажёр травмпункта/ })
+    .check();
+  await page
+    .getByRole("checkbox", { name: /Разрешаю передать параметры задачи/ })
+    .check();
+  await page
+    .getByRole("button", { name: "Подготовить черновик", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Открыть результат", exact: true })
+    .click();
+  await page
+    .getByRole("heading", { name: "Сравнение редакций", exact: true })
+    .waitFor();
+  const before = page.getByRole("textbox", {
+    name: `Сохранённая редакция ${revision}`,
+  });
+  const after = page.getByRole("textbox", {
+    name: "Предлагаемая редакция",
+    exact: true,
+  });
   assert.match(await before.inputValue(), original);
   assert.match(await after.inputValue(), adapted);
   const id = new URL(draftUrl).searchParams.get("draft");
-  const current = await page.request.get(new URL("/api/editor/private-drafts/" + id, draftUrl).toString());
-  assert.equal((await current.json()).revision, revision, "comparing a proposal must not save it");
+  const current = await page.request.get(
+    new URL("/api/editor/private-drafts/" + id, draftUrl).toString()
+  );
+  assert.equal(
+    (await current.json()).revision,
+    revision,
+    "comparing a proposal must not save it"
+  );
   const [patched] = await Promise.all([
-    page.waitForResponse((response) =>
-      response.request().method() === "PATCH" && response.url() === new URL("/api/editor/private-drafts/" + id, draftUrl).toString()),
-    page.getByRole("button", { name: "Применить предложение", exact: true }).click(),
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "PATCH" &&
+        response.url() ===
+          new URL("/api/editor/private-drafts/" + id, draftUrl).toString()
+    ),
+    page
+      .getByRole("button", { name: "Применить предложение", exact: true })
+      .click(),
   ]);
   if (!patched.ok()) {
     const body = await patched.json().catch(() => undefined);
-    assert.fail(`PATCH proposal returned ${patched.status()} (${body?.errorCode ?? "unknown"})`);
+    assert.fail(
+      `PATCH proposal returned ${patched.status()} (${body?.errorCode ?? "unknown"})`
+    );
   }
-  await page.getByRole("status").filter({ hasText: "Предложение применено" }).waitFor();
+  await page
+    .getByRole("status")
+    .filter({ hasText: "Предложение применено" })
+    .waitFor();
   assert.equal(new URL(page.url()).searchParams.get("draft"), id);
-  await page.getByText(`Личный материал · редакция ${revision + 1}`, { exact: true }).waitFor();
+  await page
+    .getByText(`Личный материал · редакция ${revision + 1}`, { exact: true })
+    .waitFor();
 }
 
 async function verifyManualDrafts(
@@ -139,8 +184,16 @@ async function verifyManualDrafts(
     .waitFor();
   await verifyCopy(page, /^Личный текст для проверки$/u);
   await page.getByLabel("Редакция", { exact: true }).selectOption("");
-  await page.getByText("Личный материал · редакция 2", { exact: true }).waitFor();
-  await verifyAppliedExplanation(page, post, 2, /Вторая редакция/u, /МИДиС|ЮУГМУ/u);
+  await page
+    .getByText("Личный материал · редакция 2", { exact: true })
+    .waitFor();
+  await verifyAppliedExplanation(
+    page,
+    post,
+    2,
+    /Вторая редакция/u,
+    /МИДиС|ЮУГМУ/u
+  );
 
   await openChoice(page, origin, /Сценарий ролика/);
   await page.getByLabel("Тема", { exact: true }).fill(videoTitle);
@@ -193,7 +246,13 @@ async function verifyManualDrafts(
     await fallback.inputValue(),
     /Совместная разработка МИДиС и ЮУГМУ/u
   );
-  await verifyAppliedExplanation(page, video, 1, /Совместная разработка МИДиС и ЮУГМУ/u, /0–5 с\nКадр: Лаборатория/u);
+  await verifyAppliedExplanation(
+    page,
+    video,
+    1,
+    /Совместная разработка МИДиС и ЮУГМУ/u,
+    /0–5 с\nКадр: Лаборатория/u
+  );
   await context.close();
 
   const outsider = await openAs(browser, origin, other);
@@ -214,6 +273,72 @@ async function verifyManualDrafts(
   await outsider.context.close();
 }
 
+async function verifyOriginalRetry(page: Page, origin: string) {
+  const runId = randomUUID();
+  const base = `${origin}/api/editor/agent/runs/${runId}`;
+  const failed = {
+    runId,
+    runRevision: 3,
+    state: "failed",
+    errorCode: "step_interrupted",
+    stage: "complete",
+    stageLabel: "Подготовка прервана",
+    skill: "post",
+    attempt: 1,
+  };
+  await page.route(base, (route) => route.fulfill({ json: failed }));
+  await page.route(base + "/retry", (route) =>
+    route.fulfill({
+      json: {
+        ...failed,
+        state: "cancelled",
+        runRevision: 4,
+        attempt: 2,
+      },
+    })
+  );
+  await page.goto(
+    `${origin}/editor?run=${runId}&source=joint-midis-susmu-trauma`
+  );
+  const source = page.getByRole("checkbox", {
+    name: /Виртуальный тренажёр травмпункта/,
+    checked: true,
+  });
+  await source.waitFor();
+  await page
+    .getByRole("checkbox", { name: /Разрешаю передать параметры задачи/ })
+    .check();
+  const [retry] = await Promise.all([
+    page.waitForRequest(
+      (request) =>
+        request.url() === base + "/retry" && request.method() === "POST"
+    ),
+    page
+      .getByRole("button", { name: "Повторить исходный запуск", exact: true })
+      .click(),
+  ]);
+  const payload = retry.postDataJSON();
+  assert.deepEqual(Object.keys(payload).sort(), [
+    "allowModel",
+    "idempotencyKey",
+    "mode",
+    "runRevision",
+  ]);
+  assert.equal(payload.runRevision, 3);
+  assert.equal(payload.allowModel, true);
+  await page.reload();
+  await source.uncheck();
+  await page
+    .getByRole("button", { name: "Начать новый запуск", exact: true })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Повторить исходный запуск", exact: true })
+      .count(),
+    0
+  );
+}
+
 async function verifyDistribution(
   browser: Browser,
   origin: string,
@@ -223,20 +348,40 @@ async function verifyDistribution(
   const api = origin + "/api/analytics/distribution";
   const staff = await openAs(browser, origin, auth.staff);
   await staff.page.goto(origin + "/editor");
-  await staff.page.getByRole("button", { name: /Найти, чего не хватает/ }).click();
-  await staff.page.getByLabel("Тема", { exact: true }).fill("Тест восстановления запуска");
-  await staff.page.getByRole("button", { name: "Собрать по источникам", exact: true }).click();
-  const recovery = staff.page.getByRole("link", { name: "Открыть активный запуск", exact: true });
-  assert.equal(await recovery.getAttribute("href"), "/editor?run=" + auth.staffResumeId);
+  await staff.page
+    .getByRole("button", { name: /Найти, чего не хватает/ })
+    .click();
+  await staff.page
+    .getByLabel("Тема", { exact: true })
+    .fill("Тест восстановления запуска");
+  await staff.page
+    .getByRole("button", { name: "Собрать по источникам", exact: true })
+    .click();
+  const recovery = staff.page.getByRole("link", {
+    name: "Открыть активный запуск",
+    exact: true,
+  });
+  assert.equal(
+    await recovery.getAttribute("href"),
+    "/editor?run=" + auth.staffResumeId
+  );
   await recovery.click();
-  await staff.page.getByRole("button", { name: "Продолжить подготовку", exact: true }).waitFor();
+  await staff.page
+    .getByRole("button", { name: "Продолжить подготовку", exact: true })
+    .waitFor();
   for (const action of [
     staff.page.getByRole("button", { name: "К выбору задачи", exact: true }),
     staff.page.getByRole("link", { name: "Черновики статей", exact: true }),
   ]) {
     await action.click();
-    await staff.page.getByRole("status").filter({ hasText: "Остановите подготовку" }).waitFor();
-    assert.equal(new URL(staff.page.url()).searchParams.get("run"), auth.staffResumeId);
+    await staff.page
+      .getByRole("status")
+      .filter({ hasText: "Остановите подготовку" })
+      .waitFor();
+    assert.equal(
+      new URL(staff.page.url()).searchParams.get("run"),
+      auth.staffResumeId
+    );
   }
   await staff.page
     .getByRole("button", { name: "Продолжить подготовку", exact: true })
@@ -244,6 +389,7 @@ async function verifyDistribution(
   await staff.page
     .getByRole("button", { name: "Открыть результат", exact: true })
     .waitFor();
+  await verifyOriginalRetry(staff.page, origin);
   await staff.page.goto(origin + "/knowledge?card=university-midis");
   await staff.page
     .getByRole("link", { name: "Где рассказать", exact: true })
@@ -337,11 +483,25 @@ async function verifyDistribution(
     0
   );
   assert.equal((await independent.page.request.get(api)).status(), 403);
-  assert.equal((await independent.page.request.post(api, {
-    headers: { Origin: origin },
-    data: { action: "check", basis: { kind: "card", id: "university-midis", revision: "synthetic" },
-      organization: "midis", goal: "results", audience: "city" },
-  })).status(), 403);
+  assert.equal(
+    (
+      await independent.page.request.post(api, {
+        headers: { Origin: origin },
+        data: {
+          action: "check",
+          basis: {
+            kind: "card",
+            id: "university-midis",
+            revision: "synthetic",
+          },
+          organization: "midis",
+          goal: "results",
+          audience: "city",
+        },
+      })
+    ).status(),
+    403
+  );
   assert.equal((await independent.page.goto(url))?.status(), 404);
   await independent.context.close();
 
@@ -361,7 +521,9 @@ export async function verifySignedDistributionAndEditor(
   });
   try {
     await verifyDistribution(browser, origin, accounts);
-    console.log("Браузер: сотрудник проверил три рубрики; автор и гость не получили доступ к вкладке и API.");
+    console.log(
+      "Браузер: сотрудник проверил три рубрики; автор и гость не получили доступ к вкладке и API."
+    );
     await verifyManualDrafts(
       browser,
       origin,

@@ -9,7 +9,10 @@ import { readDistributionSource } from "./distribution-network";
 
 const observedForMs = 24 * 60 * 60 * 1000;
 const publicationFreshForDays = 90;
-const publicationCalendar = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Yekaterinburg", dateStyle: "short" });
+const publicationCalendar = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Yekaterinburg",
+  dateStyle: "short",
+});
 export const distributionPages = [
   {
     id: "midis-news",
@@ -165,19 +168,26 @@ function analyzePage(
       .replace(/\s+/gu, " ")
       .slice(0, 280);
     items.push({
-      url: partnerItem ? url.origin + url.pathname + `?ELEMENT_ID=${partnerItem}` : page.url,
+      url: partnerItem
+        ? url.origin + url.pathname + `?ELEMENT_ID=${partnerItem}`
+        : page.url,
       publishedOn: explicitDay(shownDay ?? pathDay),
       relevant: goalSignals[goal].test(text),
     });
     if (items.length >= 30) break;
   }
   const today = Date.parse(publicationCalendar.format(observedAt));
-  const recent = items.filter(({ publishedOn }) => {
-    if (!publishedOn) return false;
-    const ageDays = (today - Date.parse(publishedOn)) / observedForMs;
-    return ageDays >= 0 && ageDays <= publicationFreshForDays;
-  }).sort((a, b) => (b.publishedOn ?? "").localeCompare(a.publishedOn ?? ""));
-  return { rubric: rubric || items.length > 0, example: recent.find((item) => item.relevant) ?? recent[0] };
+  const recent = items
+    .filter(({ publishedOn }) => {
+      if (!publishedOn) return false;
+      const ageDays = (today - Date.parse(publishedOn)) / observedForMs;
+      return ageDays >= 0 && ageDays <= publicationFreshForDays;
+    })
+    .sort((a, b) => (b.publishedOn ?? "").localeCompare(a.publishedOn ?? ""));
+  return {
+    rubric: rubric || items.length > 0,
+    example: recent.find((item) => item.relevant) ?? recent[0],
+  };
 }
 
 async function loadPage(url: string, signal: AbortSignal) {
@@ -259,7 +269,7 @@ export async function checkDistributionPages(
           state: "confirmed",
           reason: example?.relevant
             ? "В рубрике найден опубликованный пример выбранной темы."
-              : "Рубрика новостей доступна. Свежий тематический пример не найден среди проверенного.",
+            : "Рубрика новостей доступна. Свежий тематический пример не найден среди проверенного.",
           relevance: partner
             ? matchesAudience
               ? "Рубрика ориентирована на деловых партнёров и членов палаты."

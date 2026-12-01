@@ -47,11 +47,13 @@ export type GeneratedMaterial = { result: Material; run: EditorRunDto };
 function Sources({
   preselected,
   onSelect,
+  onManualSelect,
   selected,
 }: {
   preselected?: SourceLink;
   selected: EditorSourceSummary[];
   onSelect: Dispatch<SetStateAction<EditorSourceSummary[]>>;
+  onManualSelect: () => void;
 }) {
   const request = useWorkspaceRequest();
   const [queryInput, setQueryInput] = useState("");
@@ -198,15 +200,16 @@ function Sources({
                     type="checkbox"
                     checked={checked}
                     disabled={!checked && selected.length >= 6}
-                    onChange={() =>
+                    onChange={() => {
+                      onManualSelect();
                       onSelect(
                         checked
                           ? selected.filter(
                               ({ cardId }) => cardId !== source.cardId
                             )
                           : [...selected, source]
-                      )
-                    }
+                      );
+                    }}
                   />
                   <span>{source.title}</span>
                 </label>
@@ -263,6 +266,7 @@ export function MediaBrief({
   const [length, setLength] = useState("Короткий");
   const [seconds, setSeconds] = useState(type === "speech" ? 180 : 60);
   const [selected, setSelected] = useState<EditorSourceSummary[]>([]);
+  const [sourcesEdited, setSourcesEdited] = useState(false);
   const [ownMaterial, setOwnMaterial] = useState("");
   const [allowModel, setAllowModel] = useState(false);
   const [run, setRun] = useState(resume);
@@ -289,15 +293,28 @@ export function MediaBrief({
     sources: selected.map(({ cardId, versionId }) => ({ cardId, versionId })),
     ...(audience.trim() && { audience: audience.trim() }),
     ...(type === "post" && channel.trim() && { channel: channel.trim() }),
-    ...((type === "video_script" || type === "speech") && { durationSeconds: seconds }),
+    ...((type === "video_script" || type === "speech") && {
+      durationSeconds: seconds,
+    }),
     ...(workingMaterial && { workingMaterial }),
     ...(approvedBlock && { approvedBlock }),
   };
   const formSignature = JSON.stringify(formInput);
   const retryable = mediaRunCanRetry(run, submittedForm, formSignature);
-  const formEdited = Boolean(topic.trim() || audience.trim() || channel.trim() || ownMaterial.trim() ||
-    selected.length || length !== "Короткий" || seconds !== (type === "speech" ? 180 : 60));
-  const retryOriginal = mediaRunCanRetryOriginal(run, Boolean(resume && submittedForm === undefined), formEdited);
+  const formEdited = Boolean(
+    topic.trim() ||
+    audience.trim() ||
+    channel.trim() ||
+    ownMaterial.trim() ||
+    sourcesEdited ||
+    length !== "Короткий" ||
+    seconds !== (type === "speech" ? 180 : 60)
+  );
+  const retryOriginal = mediaRunCanRetryOriginal(
+    run,
+    Boolean(resume && submittedForm === undefined),
+    formEdited
+  );
   const startAgain = Boolean(run && !active && !retryable && !retryOriginal);
 
   useEffect(() => {
@@ -377,19 +394,34 @@ export function MediaBrief({
     if (retryOriginal && run) {
       setPendingAction(true);
       try {
-        const next = await mediaMutation<EditorRunDto>(request, keys.current,
-          `${runPath}/${encodeURIComponent(run.runId)}/retry`, {
-            runRevision: run.runRevision, mode, allowModel,
-          });
+        const next = await mediaMutation<EditorRunDto>(
+          request,
+          keys.current,
+          `${runPath}/${encodeURIComponent(run.runId)}/retry`,
+          {
+            runRevision: run.runRevision,
+            mode,
+            allowModel,
+          }
+        );
         setRun(next);
         setSuspended(false);
         onRunId(next.runId);
       } catch (error) {
-        if (error instanceof MediaRequestError && error.code === "sources_changed") {
+        if (
+          error instanceof MediaRequestError &&
+          error.code === "sources_changed"
+        ) {
           setRun({ ...run, errorCode: "sources_changed" });
         }
-        setIssue(error instanceof Error ? error.message : "Не удалось повторить исходный запуск.");
-      } finally { setPendingAction(false); }
+        setIssue(
+          error instanceof Error
+            ? error.message
+            : "Не удалось повторить исходный запуск."
+        );
+      } finally {
+        setPendingAction(false);
+      }
       return;
     }
     if (
@@ -411,7 +443,9 @@ export function MediaBrief({
       return;
     }
     const checked = runCreateSchema.safeParse({
-      ...formInput, mode, allowModel,
+      ...formInput,
+      mode,
+      allowModel,
       idempotencyKey: "client-validation",
     });
     if (!checked.success) {
@@ -422,24 +456,25 @@ export function MediaBrief({
     try {
       if (startAgain) setRun(undefined);
       const { brief: validatedBrief } = checked.data;
-      const next = retryable && run
-        ? await mediaMutation<EditorRunDto>(
-            request,
-            keys.current,
-            `${runPath}/${encodeURIComponent(run.runId)}/retry`,
-            {
-              runRevision: run.runRevision,
-              brief: validatedBrief,
-              mode,
-              allowModel,
-            }
-          )
-        : await mediaMutation<EditorRunDto>(
-            request,
-            keys.current,
-            runPath,
-            checked.data
-          );
+      const next =
+        retryable && run
+          ? await mediaMutation<EditorRunDto>(
+              request,
+              keys.current,
+              `${runPath}/${encodeURIComponent(run.runId)}/retry`,
+              {
+                runRevision: run.runRevision,
+                brief: validatedBrief,
+                mode,
+                allowModel,
+              }
+            )
+          : await mediaMutation<EditorRunDto>(
+              request,
+              keys.current,
+              runPath,
+              checked.data
+            );
       setRun(next);
       setSubmittedForm(formSignature);
       setSuspended(false);
@@ -578,6 +613,7 @@ export function MediaBrief({
             preselected={source}
             selected={selected}
             onSelect={setSelected}
+            onManualSelect={() => setSourcesEdited(true)}
           />
         )}
         <TextField
@@ -606,7 +642,13 @@ export function MediaBrief({
                 disabled={active || pendingAction || !allowModel}
                 onClick={() => void submit("model")}
               >
-                {retryOriginal ? "Повторить исходный запуск" : retryable ? "Повторить" : startAgain ? "Начать новый запуск" : "Подготовить черновик"}
+                {retryOriginal
+                  ? "Повторить исходный запуск"
+                  : retryable
+                    ? "Повторить"
+                    : startAgain
+                      ? "Начать новый запуск"
+                      : "Подготовить черновик"}
               </Button>
               {localAvailable && (
                 <Button
@@ -615,7 +657,11 @@ export function MediaBrief({
                   disabled={active || pendingAction}
                   onClick={() => void submit("local")}
                 >
-                  {retryOriginal ? "Повторить исходный запуск по источникам" : startAgain ? "Собрать по источникам заново" : "Собрать по источникам"}
+                  {retryOriginal
+                    ? "Повторить исходный запуск по источникам"
+                    : startAgain
+                      ? "Собрать по источникам заново"
+                      : "Собрать по источникам"}
                 </Button>
               )}
               {!workingMaterial && !approvedBlock && (
@@ -711,8 +757,14 @@ export function MediaBrief({
             <p role="alert" className={styles.error}>
               {issue}
             </p>
-            {recoverRunId && <AppLink className={styles.textLink}
-              href={`/editor?run=${encodeURIComponent(recoverRunId)}`}>Открыть активный запуск</AppLink>}
+            {recoverRunId && (
+              <AppLink
+                className={styles.textLink}
+                href={`/editor?run=${encodeURIComponent(recoverRunId)}`}
+              >
+                Открыть активный запуск
+              </AppLink>
+            )}
             {active && (
               <Button
                 variant="outline"

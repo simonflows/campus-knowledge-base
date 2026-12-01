@@ -155,25 +155,91 @@ test("the Editor exports a scene's actual text, roles and time interval", async 
 });
 
 test("an explain suggestion becomes a complete post payload for comparison and applying", async () => {
-  const { proposalForWorkingMaterial } = await import("../components/editor/media-material");
-  assert.deepEqual(proposalForWorkingMaterial(
-    { type: "post", data: { title: "Заголовок автора", channel: "Telegram", text: "Старая редакция" } },
-    { type: "explain", data: { title: "Вариант для абитуриентов", text: "Предлагаемый текст", glossary: [] } }
-  ), { type: "post", data: { title: "Заголовок автора", channel: "Telegram", text: "Предлагаемый текст" } });
-  assert.equal(proposalForWorkingMaterial(
-    { type: "video_script", data: { title: "Ролик", durationSeconds: 30, scenes: [] } },
-    { type: "explain", data: { title: "Вариант", text: "Обычный текст", glossary: [] } }
-  ), null);
+  const { proposalForWorkingMaterial } =
+    await import("../components/editor/media-material");
+  assert.deepEqual(
+    proposalForWorkingMaterial(
+      {
+        type: "post",
+        data: {
+          title: "Заголовок автора",
+          channel: "Telegram",
+          text: "Старая редакция",
+        },
+      },
+      {
+        type: "explain",
+        data: {
+          title: "Вариант для абитуриентов",
+          text: "Предлагаемый текст",
+          glossary: [],
+        },
+      }
+    ),
+    {
+      type: "post",
+      data: {
+        title: "Заголовок автора",
+        channel: "Telegram",
+        text: "Предлагаемый текст",
+      },
+    }
+  );
+  assert.equal(
+    proposalForWorkingMaterial(
+      {
+        type: "video_script",
+        data: { title: "Ролик", durationSeconds: 30, scenes: [] },
+      },
+      {
+        type: "explain",
+        data: { title: "Вариант", text: "Обычный текст", glossary: [] },
+      }
+    ),
+    null
+  );
 });
 
 test("retry keeps the same material scope and requires a new run for changed or unrestored input", async () => {
-  const { mediaRunCanRetry, mediaRunCanRetryOriginal } = await import("../components/editor/media-workspace-api");
+  const { mediaRunCanRetry, mediaRunCanRetryOriginal } =
+    await import("../components/editor/media-workspace-api");
   const failed = { state: "failed" } as const;
   assert.equal(mediaRunCanRetry(failed, "first", "first"), true);
-  assert.equal(mediaRunCanRetry(failed, "first", "different source or audience"), false);
+  assert.equal(
+    mediaRunCanRetry(failed, "first", "different source or audience"),
+    false
+  );
   assert.equal(mediaRunCanRetry(failed, undefined, "restored input"), false);
-  assert.equal(mediaRunCanRetry({ state: "needs_input", errorCode: "sources_changed" }, "first", "first"), false);
-  assert.equal(mediaRunCanRetryOriginal({ state: "failed", errorCode: "step_interrupted" }, true, false), true);
-  assert.equal(mediaRunCanRetryOriginal({ state: "failed", errorCode: "step_interrupted" }, true, true), false);
-  assert.equal(mediaRunCanRetryOriginal({ state: "failed", errorCode: "sources_changed" }, true, false), false);
+  assert.equal(
+    mediaRunCanRetry(
+      { state: "needs_input", errorCode: "sources_changed" },
+      "first",
+      "first"
+    ),
+    false
+  );
+  assert.equal(
+    mediaRunCanRetryOriginal(
+      { state: "failed", errorCode: "step_interrupted" },
+      true,
+      false
+    ),
+    true
+  );
+  assert.equal(
+    mediaRunCanRetryOriginal(
+      { state: "failed", errorCode: "step_interrupted" },
+      true,
+      true
+    ),
+    false
+  );
+  assert.equal(
+    mediaRunCanRetryOriginal(
+      { state: "failed", errorCode: "sources_changed" },
+      true,
+      false
+    ),
+    false
+  );
 });

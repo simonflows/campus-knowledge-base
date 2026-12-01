@@ -249,7 +249,19 @@ export async function getEditorApprovedBlock(
       "sources_changed",
       "Выбранный блок недоступен."
     );
-  return chunks
-    .filter(({ content }) => content.length <= 1_200 && safeEditorText(content))
-    .map(({ sectionHeading, content }) => ({ sectionHeading, content }));
+  if (
+    chunks.some(
+      ({ content }) =>
+        !content.trim() || content.length > 1_200 || !safeEditorText(content)
+    )
+  )
+    throw new WorkspaceError(
+      409,
+      "block_unavailable",
+      "Этот фрагмент недоступен для адаптации. Выберите другой блок длиной до 1 200 знаков."
+    );
+  return chunks.map(({ sectionHeading, content }) => ({
+    sectionHeading,
+    content,
+  }));
 }

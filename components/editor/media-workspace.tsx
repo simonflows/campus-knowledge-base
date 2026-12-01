@@ -307,7 +307,9 @@ export function MediaWorkspace({
       setNavigationIssue("");
       return false;
     }
-    setNavigationIssue("Остановите подготовку, чтобы перейти к другой задаче или черновику.");
+    setNavigationIssue(
+      "Остановите подготовку, чтобы перейти к другой задаче или черновику."
+    );
     setSection("tasks");
     return true;
   };
@@ -430,7 +432,11 @@ export function MediaWorkspace({
           Публикации
         </AppLink>
       </nav>
-      {navigationIssue && runActive && <p className={styles.error} role="status">{navigationIssue}</p>}
+      {navigationIssue && runActive && (
+        <p className={styles.error} role="status">
+          {navigationIssue}
+        </p>
+      )}
 
       <div className={styles.layout}>
         <section

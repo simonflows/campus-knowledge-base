@@ -2,8 +2,14 @@ import "next/dist/server/node-environment-baseline";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { DeleteCommand, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { articleSeed } from "../lib/articles";
 import type { SessionUser } from "../lib/auth";
-import type { EditorCatalog } from "../lib/editor-agent-sources";
+import { docClient } from "../lib/db";
+import {
+  getEditorApprovedBlock,
+  type EditorCatalog,
+} from "../lib/editor-agent-sources";
 import {
   editorFinalModel,
   EditorModelError,
@@ -12,6 +18,7 @@ import {
 } from "../lib/editor-agent-transport";
 import { projectEditorSources } from "../lib/editor-agent-evidence";
 import { createEditorRunService } from "../lib/editor-agent-runs";
+import { TableName } from "../lib/schema";
 import {
   cleanupWorkspaceDeletion,
   createWorkspaceDraft,
@@ -82,6 +89,61 @@ const simulatedCatalog: EditorCatalog = {
 };
 const hasStatus = (status: number) => (error: unknown) =>
   error instanceof WorkspaceError && error.status === status;
+
+test("DynamoDB: use an eligible approved article block and reject unavailable excerpts explicitly", async (testContext) => {
+  await requireFixtureDatabase();
+  const articleId = op("qa-editor-approved-block");
+  const revisionId = op("revision");
+  const valid = "В тексте описан проверенный ход испытаний.";
+  await docClient.send(
+    new PutCommand({
+      TableName: TableName.ARTICLES,
+      Item: {
+        ...articleSeed[0],
+        id: articleId,
+        approval: {
+          revisionId,
+          approvedBy: "qa-fixture",
+          approvedAt: new Date().toISOString(),
+        },
+        sections: [
+          {
+            id: "qa-section",
+            heading: "Сведения",
+            level: 2,
+            chunks: [
+              { id: "valid", content: valid },
+              { id: "empty", content: "   " },
+              { id: "long", content: "Образец. ".repeat(150) },
+            ],
+          },
+        ],
+      },
+      ConditionExpression: "attribute_not_exists(id)",
+    })
+  );
+  testContext.after(async () => {
+    await docClient.send(
+      new DeleteCommand({
+        TableName: TableName.ARTICLES,
+        Key: { id: articleId },
+      })
+    );
+  });
+  const ref = { articleId, revisionId };
+  assert.deepEqual(
+    await getEditorApprovedBlock({ ...ref, chunkIds: ["valid"] }),
+    [{ sectionHeading: "Сведения", content: valid }]
+  );
+  for (const chunkIds of [["empty"], ["valid", "long"]])
+    await assert.rejects(
+      getEditorApprovedBlock({ ...ref, chunkIds }),
+      (error: unknown) =>
+        error instanceof WorkspaceError &&
+        error.code === "block_unavailable" &&
+        /выберите/i.test(error.message)
+    );
+});
 
 test("DynamoDB: retry a manual draft after restore without transient receipts", async () => {
   await requireFixtureDatabase();
