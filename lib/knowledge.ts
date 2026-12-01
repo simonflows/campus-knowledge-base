@@ -41,28 +41,33 @@ export const placementStatusLabels: Record<PlacementStatus, string> = {
 export const UNIVERSITY_SUBFOLDERS = [
   {
     key: "passport",
-    name: "Паспорт_и_спикеры",
-    description: "Паспорт вуза, спикеры и официальные формулировки",
+    diskName: "Паспорт_и_спикеры",
+    name: "Паспорт вуза",
+    description: "Основные сведения о вузе и официальные формулировки",
   },
   {
     key: "infrastructure",
-    name: "Инфраструктура_и_лаборатории",
-    description: "Лаборатории, центры и объекты инфраструктуры",
+    diskName: "Инфраструктура_и_лаборатории",
+    name: "Инфраструктура",
+    description: "Лаборатории, центры и другие объекты инфраструктуры",
   },
   {
     key: "products",
-    name: "Продукты_и_проекты",
+    diskName: "Продукты_и_проекты",
+    name: "Продукты и проекты",
     description: "Продукты, разработки и проекты вуза",
   },
   {
     key: "partners",
-    name: "Партнёры_и_соглашения",
-    description: "Индустриальные партнёры и соглашения",
+    diskName: "Партнёры_и_соглашения",
+    name: "Партнёры и соглашения",
+    description: "Индустриальные партнёры и соглашения. SEO и геоперсоны",
   },
   {
     key: "articles",
-    name: "Готовые_статьи",
-    description: "Утверждённые материалы для публикации",
+    diskName: "Готовые_статьи",
+    name: "Готовые статьи",
+    description: "Согласованные статьи для публикации",
   },
 ] as const;
 
@@ -138,6 +143,8 @@ export type KnowledgeFolderKind =
 export type KnowledgeFolderNode = {
   id: string;
   name: string;
+  /** Existing path segment in Yandex Disk, independent of the interface label. */
+  diskName?: string;
   description: string;
   kind: KnowledgeFolderKind;
   universityId?: string;
@@ -175,6 +182,7 @@ export const knowledgeTree: KnowledgeFolderNode[] = [
       children: UNIVERSITY_SUBFOLDERS.map((subfolder) => ({
         id: folderIds.subfolder(university.id, subfolder.key),
         name: subfolder.name,
+        diskName: subfolder.diskName,
         description: subfolder.description,
         kind: "subfolder",
         universityId: university.id,

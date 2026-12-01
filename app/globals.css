@@ -250,7 +250,7 @@ html {
   letter-spacing: -0.04em;
 }
 
-.atlas-hero--topography h1 em {
+.atlas-hero--topography .atlas-hero-title-accent {
   margin-top: 0.14em;
   font-size: 1.29em;
   letter-spacing: -0.035em;
@@ -258,18 +258,13 @@ html {
 
 .atlas-hero--topography .atlas-lead {
   width: min(100%, 58ch);
-  color: #d1dce5;
+  color: #516575;
   text-wrap: balance;
 }
 
 .atlas-hero--topography .campus-home-search {
   width: min(100%, 42rem);
   margin-top: clamp(1.15rem, 2.4vw, 1.75rem);
-}
-
-.atlas-hero--topography .atlas-scene {
-  margin-top: clamp(1.35rem, 3.4vw, 2.6rem);
-  background: #1a2a36;
 }
 
 .atlas-passport {

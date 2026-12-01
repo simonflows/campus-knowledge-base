@@ -244,6 +244,7 @@ async function writeKnowledgeCard(
     guardCustomType?: boolean;
     guardStrategyReferences?: boolean;
     confirmationSlot?: IndicatorSlot;
+    guardedWrites?: CardTransaction[];
   } = {}
 ): Promise<KnowledgeCard> {
   const {
@@ -253,6 +254,7 @@ async function writeKnowledgeCard(
     guardCustomType,
     guardStrategyReferences,
     confirmationSlot,
+    guardedWrites = [],
   } = options;
   const definition =
     guardCustomType && next.type === "custom"
@@ -326,7 +328,7 @@ async function writeKnowledgeCard(
         )
       )
     ).filter((version) => version !== null);
-    if (!typeGuard && missing.length === 0 && referenceGuards.length === 0) {
+    if (!typeGuard && missing.length === 0 && referenceGuards.length === 0 && guardedWrites.length === 0) {
       await docClient.send(new PutCommand(cardWrite));
       return card;
     }
@@ -335,6 +337,7 @@ async function writeKnowledgeCard(
       ...(typeGuard ? [typeGuard] : []),
       ...missing.map((version) => ({ Put: insertCardVersion(version) })),
       ...referenceGuards,
+      ...guardedWrites,
     ];
     if (items.length > 25)
       throw new StrategyWriteError("Сократите число связанных записей.", 400);
@@ -382,13 +385,15 @@ export async function insertApprovedKnowledgeCard(
 
 export async function createKnowledgeCard(
   data: KnowledgeCardInput,
-  meta: KnowledgeCardCreateMeta = {}
+  meta: KnowledgeCardCreateMeta = {},
+  importHandoff?: { id: string; guardedWrites: CardTransaction[] }
 ): Promise<KnowledgeCard> {
   const now = new Date().toISOString();
   const card = {
     ...data,
     ...meta,
-    id: crypto.randomUUID(),
+    ...(importHandoff && { status: "pending" }),
+    id: importHandoff?.id ?? crypto.randomUUID(),
     createdAt: now,
     updatedAt: now,
     diskSync: createPendingDiskSync(),
@@ -407,6 +412,8 @@ export async function createKnowledgeCard(
     card.status = "pending";
 
   const mode = await getWritableStorageMode();
+  if (importHandoff && mode !== "dynamodb")
+    throw new Error("Согласование импорта доступно только в DynamoDB");
 
   if (mode === "local-json") {
     return mutateLocalStore((store) => {
@@ -430,6 +437,7 @@ export async function createKnowledgeCard(
 
   return writeKnowledgeCard(card, {
     guardCustomType: true,
+    guardedWrites: importHandoff?.guardedWrites,
     actor:
       meta.submittedBy && meta.submittedByName
         ? { id: meta.submittedBy, name: meta.submittedByName }
@@ -522,9 +530,12 @@ export async function setKnowledgeCardModeration(
   id: string,
   patch: KnowledgeCardModerationPatch,
   expectedUpdatedAt?: string,
-  actor?: CardVersionActor
+  actor?: CardVersionActor,
+  guardedWrites?: CardTransaction[]
 ): Promise<KnowledgeCard | null> {
   const mode = await getWritableStorageMode();
+  if (guardedWrites?.length && mode !== "dynamodb")
+    throw new Error("Согласование импорта доступно только в DynamoDB");
 
   if (mode === "local-json") {
     return mutateLocalStore((store) => {
@@ -558,6 +569,7 @@ export async function setKnowledgeCardModeration(
 
   return writeKnowledgeCard(next, {
     previous: current,
+    guardedWrites,
     actor,
     reason: next.changeReason || "Утверждена координатором",
     guardStrategyReferences: patch.status === "approved",

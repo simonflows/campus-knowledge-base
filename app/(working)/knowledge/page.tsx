@@ -132,6 +132,7 @@ export default async function KnowledgePage({
         initialFolderId={params.folder ?? null}
         initialFolderArticles={articles}
         dbAvailable={dbAvailable}
+        mediaEnabled={process.env.CAMPUS_EDITOR_WORKSPACE_ENABLED === "true"}
         currentUser={approvedOnly ? null : user}
         ownerCandidates={ownerCandidates}
       />

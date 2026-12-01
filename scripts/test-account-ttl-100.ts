@@ -62,9 +62,9 @@ function fixture(context: TestContext, existing: string[] = TABLE_NAMES) {
   };
 }
 
-test("TTL metadata marks sessions and rate counters only", () => {
+test("TTL metadata marks sessions, rate counters and transient editor workspace rows", () => {
   const usesTtl = TABLE_NAMES.filter(name => TABLE_SCHEMAS[name].ttlAttribute);
-  assert.deepEqual(usesTtl, [TableName.ACCOUNT_SESSIONS, TableName.ACCOUNT_RATE_LIMITS]);
+  assert.deepEqual(usesTtl, [TableName.ACCOUNT_SESSIONS, TableName.ACCOUNT_RATE_LIMITS, TableName.EDITOR_WORKSPACE]);
   for (const name of usesTtl) assert.equal(TABLE_SCHEMAS[name].ttlAttribute, "expiresAt");
 });
 
@@ -74,6 +74,7 @@ test("migration sets TTL for a new table and an existing table exactly once", as
   assert.deepEqual(db.calls, [
     "create:account-sessions", "active:account-sessions", "ttl:account-sessions", "update:account-sessions",
     "active:account-rate-limits", "ttl:account-rate-limits", "update:account-rate-limits",
+    "active:editor-workspace", "ttl:editor-workspace", "update:editor-workspace",
   ]);
   assert.ok(db.logs.some(line => line.includes("TTL") && line.includes("запрошено")));
   db.calls.length = 0;
@@ -81,6 +82,7 @@ test("migration sets TTL for a new table and an existing table exactly once", as
   await db.run();
   assert.deepEqual(db.calls, [
     "active:account-sessions", "ttl:account-sessions", "active:account-rate-limits", "ttl:account-rate-limits",
+    "active:editor-workspace", "ttl:editor-workspace",
   ]);
 });
 

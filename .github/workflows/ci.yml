@@ -50,6 +50,7 @@ jobs:
         run: npx --no-install playwright-core install --with-deps --no-shell chromium
       - name: Run pilot fixture against fresh DynamoDB Local
         env:
+          CAMPUS_QA_EDITOR_BROWSER: "yes"
           CAMPUS_QA_DISPOSABLE: "yes"
           CAMPUS_QA_CHROME_CHANNEL: chromium
           USE_DATABASE: "true"
@@ -70,6 +71,7 @@ jobs:
           CAMPUS_QA_MARKER="$(npm run --silent qa:init-fixture)"
           export CAMPUS_QA_MARKER
           npm run check:deploy-storage
+          node scripts/qa-editor-provider.cjs
           npm run test:fixture
       - name: Verify the release image with disposable storage over HTTPS
         env:

@@ -72,6 +72,14 @@ class Update:
     base_pin: str = "28-release-100.conf"
     inherited_dropins: tuple[str, ...] = ()
     block_old_writer_after_open: bool = False
+    adds_workspace: bool = False
+
+    def override(self, image, policy, frozen):
+        body = override_content(image, self.run, policy, frozen)
+        if self.adds_workspace:
+            body += f'      CAMPUS_EDITOR_WORKSPACE_ENABLED: "{str(not frozen).lower()}"\n'
+            body += f'      CAMPUS_DISTRIBUTION_AI_ENABLED: "{str(not frozen).lower()}"\n'
+        return body
 
     def work(self, state):
         return state / f"release{self.series}-{self.run}"
@@ -393,7 +401,10 @@ def backup(work, label, action, archive, image, prefix=None, *, update=UPDATE_10
     if action == "snapshot":
         args += ["--writers-stopped"]
     elif action == "restore":
-        check(prefix == update.restore_prefix())
+        expected_prefix = update.restore_prefix()
+        if update.adds_workspace and image != update.base_image:
+            expected_prefix = f"qa095-{update.series}-{update.run}-new-"
+        check(prefix == expected_prefix)
         args += ["--prefix", prefix]
     network = ["--network", "none"] if action == "verify" else ["--env-file", RUNTIME]
     command = DOCKER_PROBE + network + ["--name", container, "--label", f"{marker}={update.run}", "--user", "0:0",
@@ -410,9 +421,10 @@ def backup(work, label, action, archive, image, prefix=None, *, update=UPDATE_10
             check(run(["docker", "inspect", "--format", fmt, remaining]) == f"{image} {update.run}")
             run(["docker", "rm", "-f", remaining])
     expected_status = {"snapshot": "saved", "verify": "verified", "restore": "restored"}
-    check(report.get("status") == expected_status[action] and report.get("tables") == len(TABLES))
+    expected_tables = TABLES | {"editor-workspace"} if update.adds_workspace and image != update.base_image else TABLES
+    check(report.get("status") == expected_status[action] and report.get("tables") == len(expected_tables))
     counts = report.get("tableCounts")
-    check(isinstance(counts, dict) and counts.keys() == TABLES)
+    check(isinstance(counts, dict) and counts.keys() == expected_tables)
     check(all(type(count) is int and count >= 0 for count in counts.values()))
     check(hex_digest(report.get("sha256")) and report.get("entries") == sum(counts.values()))
     record(work / (label + ".json"), report)
@@ -432,15 +444,20 @@ def ttl_active(item, cutoff_value):
     return value is None or Decimal(value) > cutoff_value
 
 
-def inventory(path, report):
+def inventory(path, report, *, first_workspace=False):
     archive = read(path)
     check(archive["scope"] == "current" and hex_digest(archive["sourceSha256"]))
     check(archive["sha256"] == report["sha256"])
     timestamp = cutoff(archive)
     tables = {row["name"]: row for row in archive["tables"]}
-    check(len(tables) == len(archive["tables"]) and tables.keys() == TABLES)
+    expected_tables = TABLES | {"editor-workspace"} if first_workspace else TABLES
+    check(len(tables) == len(archive["tables"]) and tables.keys() == expected_tables)
     check(report["tableCounts"] == {name: row["count"] for name, row in tables.items()})
     check(all(hex_digest(row["sha256"]) for row in tables.values()))
+    if first_workspace:
+        check(archive["version"] == 2)
+        workspace = tables.pop("editor-workspace")
+        check(workspace["count"] == 0 and workspace["items"] == [])
     ttl = {}
     for name in TTL_TABLES:
         row = tables[name]
@@ -499,11 +516,11 @@ def boot_gate(expected_boot, revision, image, *, update=UPDATE_100):
         override = work / "image.override.yml"
         private(override)
         contents = override.read_bytes()
-        if contents == override_content(image, update.run, "unless-stopped", False).encode() and not authorized:
+        if contents == update.override(image, "unless-stopped", False).encode() and not authorized:
             return False
-        if same_boot and contents == override_content(image, update.run, "no", True).encode():
+        if same_boot and contents == update.override(image, "no", True).encode():
             return True
-        if not any(contents == override_content(image, update.run, policy, False).encode()
+        if not any(contents == update.override(image, policy, False).encode()
                    for policy in (("no", "unless-stopped") if same_boot else ("unless-stopped",))):
             return False
         fence = update.writer_fence(work)
@@ -703,8 +720,9 @@ def cutover(cleanup, update=UPDATE_100, script=None, baseline_gate=baseline, *, 
     check(production_compose == production_compose.resolve())
     check(all(digest(root / "deploy/compose.prod.yml") == COMPOSE_SHA256 for root in [REPO, source, base_source]))
     check(read(source / "package.json").get("version") == update.version)
-    for relative in ("lib/schema.ts", "lib/database-backup.ts", "scripts/database-backup.ts"):
-        check(digest(source / relative) == digest(base_source / relative))
+    if not update.adds_workspace:
+        for relative in ("lib/schema.ts", "lib/database-backup.ts", "scripts/database-backup.ts"):
+            check(digest(source / relative) == digest(base_source / relative))
     this_boot = boot_id()
     boot_command = f"/usr/bin/python3 -B {script} --boot-gate {this_boot} {revision} {image}"
     expected_pin = pin_content(work, revision, boot_command)
@@ -748,7 +766,7 @@ def cutover(cleanup, update=UPDATE_100, script=None, baseline_gate=baseline, *, 
     proof = {**identity(revision, image, update.run, update.version), **provenance,
              "previousRevision": update.base_revision, "previousImage": update.base_image,
              "previousVersion": update.base_version, "previousRun": update.base_run, "oldContainer": old_id}
-    publish(override, override_content(image, update.run, "no", True))
+    publish(override, update.override(image, "no", True))
     with tempfile.NamedTemporaryFile(mode="wb", prefix=f".{pin.stem}-", dir=DROPINS, delete=False) as staged:
         staged_pin = Path(staged.name)
         cleanup.callback(unlink_synced, staged_pin)
@@ -777,6 +795,13 @@ def cutover(cleanup, update=UPDATE_100, script=None, baseline_gate=baseline, *, 
         check(backup(work, "baseline-restore", "restore", "before.json", update.base_image, prefix, update=update) == before)
         previous_inventory = inventory(work / "before.json", before)
         stopped()
+        if update.adds_workspace:
+            phase = "expand-workspace"
+            # Keep space for the 8 MiB pilot workspace and future growth in the
+            # 64 MiB archive. Inspect no user content in the operator logs.
+            check((work / "before.json").stat().st_size <= 40 * 1024 * 1024)
+            run(DOCKER_PROBE + ["--env-file", RUNTIME, "-e", "NODE_OPTIONS=", "--entrypoint", "node",
+                image, "--import", "tsx", "scripts/migrate.ts", "--new-editor-workspace"], timeout=180)
         check(runtime_fingerprint() == runtime)
         proof.update(baselineBackupSha256=before["sha256"], baselineTableCounts=before["tableCounts"],
                      baselineRestorePrefix=prefix, restored=True)
@@ -791,7 +816,17 @@ def cutover(cleanup, update=UPDATE_100, script=None, baseline_gate=baseline, *, 
         frozen = backup(work, "frozen-capture", "snapshot", "frozen.json", image, update=update)
         phase = "frozen-verify"
         check(backup(work, "frozen-verify", "verify", "frozen.json", image, update=update) == frozen)
-        verify_unchanged(previous_inventory, inventory(work / "frozen.json", frozen))
+        if update.adds_workspace:
+            verify_unchanged(previous_inventory, inventory(work / "frozen.json", frozen, first_workspace=True))
+            new_prefix = f"qa095-{update.series}-{update.run}-new-"
+            check(backup(work, "frozen-restore", "restore", "frozen.json", image, new_prefix, update=update) == frozen)
+            # Exercise compound keys and transactional conditions against the
+            # provider used by this release, strictly inside the restored copy.
+            run(DOCKER_PROBE + ["--env-file", RUNTIME, "-e", "NODE_OPTIONS=", "--entrypoint", "node",
+                image, "--import", "tsx", "scripts/verify-workspace-storage.ts", new_prefix], timeout=90)
+            proof.update(workspaceRestored=True, workspaceRestorePrefix=new_prefix)
+        else:
+            verify_unchanged(previous_inventory, inventory(work / "frozen.json", frozen))
         check(health(image, revision, "no", update.run, candidate_ids, version=update.version, update=update) == frozen_id)
         freeze(True)
         unit(True)
@@ -803,11 +838,15 @@ def cutover(cleanup, update=UPDATE_100, script=None, baseline_gate=baseline, *, 
         phase = "open-writes"
         run(["systemctl", "stop", UNIT], timeout=120)
         stopped()
+        if update.adds_workspace:
+            phase = "verify-empty-workspace"
+            run(DOCKER_PROBE + ["--env-file", RUNTIME, "-e", "NODE_OPTIONS=", "--entrypoint", "node",
+                image, "--import", "tsx", "scripts/check-empty-workspace.ts"], timeout=45)
         if update.block_old_writer_after_open:
             phase = "seal-writer-fence"
             record(fence, {**identity(revision, image, update.run, update.version), "status": "new-writer-allowed"})
             phase = "open-writes"
-        publish(override, override_content(image, update.run, "no", False))
+        publish(override, update.override(image, "no", False))
         run(["systemctl", "start", UNIT], timeout=120)
         active_id = health(image, revision, "no", update.run, candidate_ids, version=update.version, update=update)
         freeze(False)
@@ -815,7 +854,7 @@ def cutover(cleanup, update=UPDATE_100, script=None, baseline_gate=baseline, *, 
         check(runtime_fingerprint() == runtime)
         unit(True)
         phase = "authorize-restart"
-        publish(override, override_content(image, update.run, "unless-stopped", False))
+        publish(override, update.override(image, "unless-stopped", False))
         # Only now may Docker restart the candidate independently of systemd.
         # This authorization survives reboot. The final acceptance does not
         # exist until the live restart policy and all service checks pass.

@@ -28,14 +28,17 @@ async function ensureTtl(client: DynamoDBClient, name: string, attribute: string
   log(`  ✓ TTL ${name}: включение по атрибуту ${attribute} запрошено`);
 }
 
-export async function migrate(client: DynamoDBClient, log: (line: string) => void = console.log) {
+export async function migrate(client: DynamoDBClient, log: (line: string) => void = console.log, newWorkspaceOnly = false) {
   log("🔧 Запуск миграций DynamoDB...");
   const existing = new Set<string>();
   for await (const page of paginateListTables({ client }, {})) {
     for (const name of page.TableNames ?? []) existing.add(name);
   }
 
-  for (const name of TABLE_NAMES) {
+  if (newWorkspaceOnly && (existing.has("editor-workspace") || TABLE_NAMES.some(name => name !== "editor-workspace" && !existing.has(name)))) {
+    throw new Error("Схема отличается от ожидаемой исходной версии 1.2.0.");
+  }
+  for (const name of TABLE_NAMES.filter(name => !newWorkspaceOnly || name === "editor-workspace")) {
     const table = TABLE_SCHEMAS[name];
     const alreadyExists = existing.has(name);
     if (alreadyExists) {
@@ -73,7 +76,7 @@ if (require.main === module) {
       secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY ?? "",
     },
   });
-  void migrate(client).catch((error: unknown) => {
+  void migrate(client, console.log, process.argv[2] === "--new-editor-workspace").catch((error: unknown) => {
     console.error("❌ Ошибка миграции:", error instanceof Error ? `${error.name}: ${error.message}` : "неизвестная ошибка");
     process.exitCode = 1;
   }).finally(() => { client.destroy(); });

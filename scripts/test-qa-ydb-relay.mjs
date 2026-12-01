@@ -22,6 +22,20 @@ const target = (operation) => "DynamoDB_20120810." + operation;
 const key = { id: { S: "synthetic" } };
 const { TABLE_NAMES } = schema.default ?? schema;
 
+test("the owner/key pair is valid only on the scoped editor table", async () => {
+  const pair = { ownerId: { S: "qa-author" }, key: { S: "draft#sample" } };
+  const seen = [];
+  const send = async (operation, input) => { seen.push([operation, input]); return {}; };
+  const ok = await relayDynamoRequest(scope, target("GetItem"), { TableName: "editor-workspace", Key: pair }, send);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(seen, [["GetItem", { TableName: prefix + "editor-workspace", Key: pair }]]);
+  for (const [table, invalid] of [["knowledge-cards", pair], ["editor-workspace", key], ["editor-workspace", { ...pair, ...key }]]) {
+    const result = await relayDynamoRequest(scope, target("GetItem"), { TableName: table, Key: invalid }, send);
+    assert.equal(result.status, 400);
+  }
+  assert.equal(seen.length, 1);
+});
+
 test("an explicit mode and valid isolated prefix are required", () => {
   assert.throws(() =>
     createQaRelayScope({ ...env, CAMPUS_RELEASE_STORAGE_TEST: "no" })
@@ -48,6 +62,7 @@ test("ListTables lists the current project aliases and performs no backend calls
     "account-identities",
     "account-rate-limits",
     "account-sessions",
+    "editor-workspace",
     "editorial-documents",
     "editorial-revisions",
     "information-requests",

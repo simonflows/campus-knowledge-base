@@ -50,13 +50,13 @@ async function run(args: string[]) {
   if (
     operation === "snapshot" && flags.includes("--writers-stopped") &&
     new Set(flags).size === flags.length &&
-    flags.every((flag) => flag === "--writers-stopped" || flag === "--pre-0.9.5")
+    flags.length <= 2 && flags.every((flag) => ["--writers-stopped", "--pre-0.9.5", "--pre-1.3.0"].includes(flag))
   ) {
     const db = connection();
     try {
       const archive = await captureDatabase({
         ...db,
-        scope: flags.includes("--pre-0.9.5") ? "pre-0.9.5" : "current",
+        scope: flags.includes("--pre-0.9.5") ? "pre-0.9.5" : flags.includes("--pre-1.3.0") ? "pre-1.3.0" : "current",
       });
       await writeDatabaseArchive(archivePath, archive);
       status("saved", archive);
@@ -67,12 +67,13 @@ async function run(args: string[]) {
   }
 
   const prefix = flags.length === 2 && flags[0] === "--prefix" ? flags[1] : undefined;
-  const disasterRecovery = flags.length === 1 && flags[0] === "--disaster-recovery";
+  const finalSnapshotSha256 = flags.length === 3 && flags[1] === "--final-frozen-sha256" && /^[a-f0-9]{64}$/.test(flags[2]) ? flags[2] : undefined;
+  const disasterRecovery = flags[0] === "--disaster-recovery" && (flags.length === 1 || Boolean(finalSnapshotSha256));
   if (operation === "restore" && (prefix || disasterRecovery)) {
     const archive = await readDatabaseArchive(archivePath);
     const db = connection();
     try {
-      await restoreDatabase({ ...db, target: { prefix, disasterRecovery }, archive });
+      await restoreDatabase({ ...db, target: { prefix, disasterRecovery, finalSnapshotSha256 }, archive });
       status("restored", archive);
     } finally {
       db.client.destroy();

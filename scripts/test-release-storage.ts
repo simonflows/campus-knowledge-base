@@ -121,9 +121,9 @@ async function main() {
     ...schema,
     name: prefix + schema.name,
   }));
-  assert.equal(schemas.length, 11);
+  assert.equal(schemas.length, 12);
   const allowed = new Set<string>(schemas.map((schema) => schema.name));
-  assert.equal(allowed.size, 11);
+  assert.equal(allowed.size, 12);
   assert.throws(
     () =>
       checkTableOperation(
@@ -257,8 +257,8 @@ async function main() {
     assert.equal(existing?.TableStatus, "ACTIVE");
     assert.deepEqual(existing?.KeySchema, schema.keySchema);
     assert.deepEqual(
-      existing?.AttributeDefinitions,
-      schema.attributeDefinitions
+      [...(existing?.AttributeDefinitions ?? [])].sort((a,b) => a.AttributeName!.localeCompare(b.AttributeName!)),
+      [...schema.attributeDefinitions].sort((a,b) => a.AttributeName!.localeCompare(b.AttributeName!))
     );
   }
   phase = "base-schema";

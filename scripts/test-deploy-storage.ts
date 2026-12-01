@@ -17,7 +17,7 @@ function readyTable(name: TableName): TableDescription {
 
 test("200 simultaneous readiness calls share one complete probe and sequential calls recheck storage", async () => {
   const globalState = globalThis as unknown as { _dbAvailable?: boolean | null; _dbAvailableCheckedAt?: number };
-  const before = { available: globalState._dbAvailable, checkedAt: globalState._dbAvailableCheckedAt, endpoint: process.env.DOCUMENT_API_ENDPOINT, use: process.env.USE_DATABASE };
+  const before = { flag: process.env.CAMPUS_EDITOR_WORKSPACE_ENABLED, available: globalState._dbAvailable, checkedAt: globalState._dbAvailableCheckedAt, endpoint: process.env.DOCUMENT_API_ENDPOINT, use: process.env.USE_DATABASE };
   const originalSend = docClient.send;
   let finish!: () => void;
   const gate = new Promise<void>(resolve => { finish = resolve; });
@@ -28,12 +28,13 @@ test("200 simultaneous readiness calls share one complete probe and sequential c
   try {
     process.env.DOCUMENT_API_ENDPOINT = "http://127.0.0.1:8000";
     process.env.USE_DATABASE = "true";
+    process.env.CAMPUS_EDITOR_WORKSPACE_ENABLED = "true";
     globalState._dbAvailable = true;
     globalState._dbAvailableCheckedAt = Date.now();
     docClient.send = (async (command: { input: { TableName: TableName } }, options: { abortSignal: AbortSignal }) => {
       calls++;
       assert.ok(TABLE_NAMES.includes(command.input.TableName));
-      assert.deepEqual(command.input, { TableName: command.input.TableName, Key: { id: "__campus_readiness__" }, ProjectionExpression: "id", ConsistentRead: true });
+      assert.deepEqual(command.input, { TableName: command.input.TableName, Key: command.input.TableName === TableName.EDITOR_WORKSPACE ? { ownerId: "__campus_readiness__", key: "__campus_readiness__" } : { id: "__campus_readiness__" }, ProjectionExpression: "#partition", ExpressionAttributeNames: { "#partition": command.input.TableName === TableName.EDITOR_WORKSPACE ? "ownerId" : "id" }, ConsistentRead: true });
       assert.ok(options.abortSignal instanceof AbortSignal);
       await gate;
       if (unavailable) throw new Error("synthetic unavailable");
@@ -94,7 +95,7 @@ test("200 simultaneous readiness calls share one complete probe and sequential c
     docClient.send = originalSend;
     globalState._dbAvailable = before.available;
     globalState._dbAvailableCheckedAt = before.checkedAt;
-    for (const [key, value] of [["DOCUMENT_API_ENDPOINT", before.endpoint], ["USE_DATABASE", before.use]]) {
+    for (const [key, value] of [["DOCUMENT_API_ENDPOINT", before.endpoint], ["USE_DATABASE", before.use], ["CAMPUS_EDITOR_WORKSPACE_ENABLED", before.flag]]) {
       if (value === undefined) delete process.env[key!]; else process.env[key!] = value;
     }
   }

@@ -16,6 +16,7 @@ export const TableName = {
   ARTICLES: "knowledge-articles",
   EDITORIAL_DOCUMENTS: "editorial-documents",
   EDITORIAL_REVISIONS: "editorial-revisions",
+  EDITOR_WORKSPACE: "editor-workspace",
 } as const;
 
 export type TableName = (typeof TableName)[keyof typeof TableName];
@@ -30,6 +31,18 @@ export interface TableSchema {
 }
 
 export const TABLE_SCHEMAS: Record<TableName, TableSchema> = {
+  [TableName.EDITOR_WORKSPACE]: {
+    name: TableName.EDITOR_WORKSPACE,
+    keySchema: [
+      { AttributeName: "ownerId", KeyType: "HASH" },
+      { AttributeName: "key", KeyType: "RANGE" },
+    ],
+    attributeDefinitions: [
+      { AttributeName: "ownerId", AttributeType: "S" },
+      { AttributeName: "key", AttributeType: "S" },
+    ],
+    ttlAttribute: "expiresAt",
+  },
   [TableName.ACCOUNT_IDENTITIES]: {
     name: TableName.ACCOUNT_IDENTITIES,
     keySchema: [{ AttributeName: "id", KeyType: "HASH" }],

@@ -178,23 +178,23 @@ body > .atlas-footer {
 }
 
 html:not([data-motion="off"]) .atlas-hero .atlas-kicker {
-  animation: atlas-hero-rise 520ms cubic-bezier(0.22, 1, 0.36, 1) 40ms backwards;
+  animation: atlas-hero-rise 200ms cubic-bezier(0.23, 1, 0.32, 1) 40ms backwards;
 }
 
 html:not([data-motion="off"]) .atlas-hero h1 {
-  animation: atlas-hero-rise 600ms cubic-bezier(0.22, 1, 0.36, 1) 110ms backwards;
+  animation: atlas-hero-rise 210ms cubic-bezier(0.23, 1, 0.32, 1) backwards;
 }
 
 html:not([data-motion="off"]) .atlas-hero .atlas-lead {
-  animation: atlas-hero-rise 600ms cubic-bezier(0.22, 1, 0.36, 1) 180ms backwards;
+  animation: atlas-hero-rise 210ms cubic-bezier(0.23, 1, 0.32, 1) 40ms backwards;
 }
 
 html:not([data-motion="off"]) .atlas-hero .campus-home-search {
-  animation: atlas-hero-rise 620ms cubic-bezier(0.22, 1, 0.36, 1) 250ms backwards;
+  animation: atlas-hero-rise 210ms cubic-bezier(0.23, 1, 0.32, 1) 80ms backwards;
 }
 
 html:not([data-motion="off"]) .atlas-scene {
-  animation: atlas-hero-rise 640ms cubic-bezier(0.22, 1, 0.36, 1) 310ms backwards;
+  animation: atlas-hero-rise 210ms cubic-bezier(0.23, 1, 0.32, 1) 120ms backwards;
 }
 
 /* Микроанимации фирменного знака CampusMark */
@@ -451,12 +451,12 @@ html:not([data-motion="off"]) .atlas-scene {
 }
 
 /* --------------------------------------------------------------------------
-   8. Bento-витрина 7 вузов + карточка каталога (4x2 на десктопе)
+   8. Карточки вузов и ссылка на общий каталог
    -------------------------------------------------------------------------- */
 .atlas-bento-universities {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(16px, 2vw, 24px);
 }
 
 .atlas-bento-universities > div {
@@ -468,7 +468,7 @@ html:not([data-motion="off"]) .atlas-scene {
   flex-direction: column;
   gap: 12px;
   height: 100%;
-  padding: 18px;
+  padding: 20px;
 }
 
 .atlas-uni-top {
@@ -522,7 +522,7 @@ html:not([data-motion="off"]) .atlas-scene {
 }
 
 .atlas-uni-tags span {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 

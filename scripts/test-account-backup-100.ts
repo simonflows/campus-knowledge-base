@@ -15,6 +15,7 @@ import {
 import { captureDatabase, restoreDatabase, verifyDatabaseArchive } from "../lib/database-backup";
 import { TABLE_NAMES, TableName } from "../lib/schema";
 
+const legacyNames = TABLE_NAMES.filter(name => name !== TableName.EDITOR_WORKSPACE);
 const endpoint = "http://127.0.0.1:1";
 const targetPrefix = "qa095-account-backup-";
 const createdAt = "2026-11-26T09:00:00.500Z";
@@ -30,7 +31,7 @@ function fixture(context: TestContext) {
   context.after(() => client.destroy());
   const permanent = { id: { S: "storage-counter" }, value: { N: "15" } };
   const expired = { id: { S: "expired" }, expiresAt: { N: String(cutoff - 1) } };
-  const data = new Map<string, Item[]>(TABLE_NAMES.map(name => [name, [expired]]));
+  const data = new Map<string, Item[]>(legacyNames.map(name => [name, [expired]]));
   for (const name of ttlTables) data.set(name, [
     expired,
     { id: { S: "at-cutoff" }, expiresAt: { N: String(cutoff) } },
@@ -97,7 +98,7 @@ test("the snapshot omits only expired numeric TTL rows and freezes its cutoff ac
   const fixtureDb = fixture(context);
   const timestamp = new Date(createdAt);
   fixtureDb.controls.onScan = () => timestamp.setUTCDate(27);
-  const archive = await captureDatabase({ client: fixtureDb.client, endpoint, timestamp });
+  const archive = await captureDatabase({ client: fixtureDb.client, endpoint, scope: "pre-1.3.0", timestamp });
   const verified = verifyDatabaseArchive(archive);
   assert.equal(verified.tables.length, 11);
   for (const table of verified.tables) {
@@ -113,7 +114,7 @@ test("the snapshot omits only expired numeric TTL rows and freezes its cutoff ac
 
 test("restore writes and verifies exactly the captured rows in an isolated namespace", async context => {
   const db = fixture(context);
-  const archive = await captureDatabase({ client: db.client, endpoint, timestamp: new Date(createdAt) });
+  const archive = await captureDatabase({ client: db.client, endpoint, scope: "pre-1.3.0", timestamp: new Date(createdAt) });
   const result = await restoreDatabase({ client: db.client, endpoint, target: { prefix: targetPrefix }, archive });
   assert.equal(result.sha256, archive.sha256);
   for (const name of ttlTables) {
@@ -121,7 +122,7 @@ test("restore writes and verifies exactly the captured rows in an isolated names
     assert.equal(db.data.get(targetPrefix + name)?.length, 4);
     assert.ok(!db.scans.some(scan => scan.TableName === targetPrefix + name && scan.FilterExpression));
   }
-  for (const name of TABLE_NAMES.filter(name => !ttlTables.some(ttlTable => ttlTable === name))) {
+  for (const name of legacyNames.filter(name => !ttlTables.some(ttlTable => ttlTable === name))) {
     assert.deepEqual(db.data.get(targetPrefix + name), db.data.get(name));
   }
 });
@@ -131,7 +132,7 @@ test("a YDB numeric TTL metadata column preserves the archive's id-only creation
   for (const name of ttlTables) db.descriptions.set(name, {
     AttributeDefinitions: [{ AttributeName: "id", AttributeType: "S" }, { AttributeName: "expiresAt", AttributeType: "N" }],
   });
-  const archive = await captureDatabase({ client: db.client, endpoint, timestamp: new Date(createdAt) });
+  const archive = await captureDatabase({ client: db.client, endpoint, scope: "pre-1.3.0", timestamp: new Date(createdAt) });
   for (const table of archive.tables) assert.deepEqual(table.schema.attributes, [{ AttributeName: "id", AttributeType: "S" }], table.name);
   assert.equal((await restoreDatabase({ client: db.client, endpoint, target: { prefix: targetPrefix }, archive })).sha256, archive.sha256);
 });
@@ -156,7 +157,7 @@ test("backup still rejects mismatched TTL types, extra attributes and a TTL key"
   ];
   for (const [name, description] of incompatible) {
     db.descriptions.set(name, description);
-    await assert.rejects(captureDatabase({ client: db.client, endpoint, timestamp: new Date(createdAt) }), { code: "source-schema" });
+    await assert.rejects(captureDatabase({ client: db.client, endpoint, scope: "pre-1.3.0", timestamp: new Date(createdAt) }), { code: "source-schema" });
     db.descriptions.delete(name);
   }
 });
@@ -164,7 +165,7 @@ test("backup still rejects mismatched TTL types, extra attributes and a TTL key"
 test("a repeated cursor on empty filtered pages terminates with an integrity error", async context => {
   const db = fixture(context);
   db.controls.repeatFilteredCursor = true;
-  await assert.rejects(captureDatabase({ client: db.client, endpoint, timestamp: new Date(createdAt) }), { code: "integrity" });
+  await assert.rejects(captureDatabase({ client: db.client, endpoint, scope: "pre-1.3.0", timestamp: new Date(createdAt) }), { code: "integrity" });
   const filtered = db.scans.filter(scan => scan.FilterExpression);
   assert.equal(filtered.length, 2);
   assert.ok(filtered.every(scan => scan.TableName === TableName.ACCOUNT_RATE_LIMITS));

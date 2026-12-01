@@ -161,7 +161,7 @@ export async function runStrategyEditorChecks(
     const archive = verifyDatabaseArchive(
       await captureDatabase({ client, endpoint })
     );
-    assert.equal(archive.tables.length, 11);
+    assert.equal(archive.tables.length, 12);
     const prefix = `qa095-strategy120-${randomUUID()}-`;
     const restored = await restoreDatabase({
       client,
@@ -192,7 +192,7 @@ export async function runStrategyEditorChecks(
       assert.deepEqual(after.Item, before.Item);
     }
     console.log(
-      "PASS strategy backup: actual isolated restore of 11 tables preserves structured values and private confirmations in current and historical indicator rows"
+      "PASS strategy backup: actual isolated restore of 12 tables preserves structured values and private confirmations in current and historical indicator rows"
     );
   } finally {
     client.destroy();

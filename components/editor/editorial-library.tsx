@@ -37,6 +37,7 @@ type Props = {
   busy: boolean;
   onImport?: (article: ReadyArticle) => Promise<void>;
   onUseBlock?: (block: ArticleBasisReference) => void;
+  explainAvailable?: boolean;
   focusedArticleId?: string;
 };
 
@@ -46,6 +47,7 @@ function Publication({
   focused = false,
   busy = false,
   onUseBlock,
+  explainAvailable,
   articles = [],
 }: {
   article: ReadyArticle;
@@ -53,6 +55,7 @@ function Publication({
   focused?: boolean;
   busy?: boolean;
   onUseBlock?: Props["onUseBlock"];
+  explainAvailable?: boolean;
   articles?: ReadyArticle[];
 }) {
   const heading = useRef<HTMLElement>(null);
@@ -111,6 +114,25 @@ function Publication({
                       onClick={() => onUseBlock(reference)}
                     >
                       Использовать блок как опору
+                    </Button>
+                  )}
+                  {reference && chunk.content.trim() && explainAvailable && (
+                    <Button
+                      className="ml-2"
+                      size="sm"
+                      variant="ghost"
+                      nativeButton={false}
+                      render={
+                        <Link
+                          href={`/editor?${new URLSearchParams({
+                            blockArticle: reference.articleId,
+                            blockVersion: reference.revisionId,
+                            block: reference.chunkId,
+                          })}`}
+                        />
+                      }
+                    >
+                      Объяснить для другой аудитории
                     </Button>
                   )}
                 </div>
@@ -207,6 +229,7 @@ export function EditorialLibrary({
   busy,
   onImport,
   onUseBlock,
+  explainAvailable,
   focusedArticleId,
 }: Props) {
   const [query, setQuery] = useState("");
@@ -275,6 +298,7 @@ export function EditorialLibrary({
               focused={article.id === focusedArticle?.id}
               busy={busy}
               onUseBlock={onUseBlock}
+              explainAvailable={explainAvailable}
             />
           ))
         ) : (
