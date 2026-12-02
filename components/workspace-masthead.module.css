@@ -81,6 +81,7 @@
   font-size: var(--title-size);
   line-height: 1.09;
   letter-spacing: -0.052em;
+  overflow-wrap: anywhere;
   text-wrap: balance;
 }
 

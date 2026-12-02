@@ -171,7 +171,7 @@ export async function runStrategyUi(page: Page, base: string) {
   assert.equal(await requireFixtureServer(), base);
 
   const suffix = randomUUID().slice(0, 8);
-  const documentTitle = `Документ QA ${suffix}`;
+  const documentTitle = `Дорожная карта научно-технологического развития кампуса «Южный Урал» QA ${suffix}`;
   const projectTitle = `Проект QA ${suffix}`;
   const indicatorTitle = `Показатель QA ${suffix}`;
   const editor = page.locator(".data-index-editor form");
@@ -236,17 +236,34 @@ export async function runStrategyUi(page: Page, base: string) {
   async function noOverflow() {
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      const scrollWidth = await page.evaluate(async () => {
+      const { scrollWidth, offenders } = await page.evaluate(async () => {
         // Inspect the painted responsive layout after changing the viewport.
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
         );
-        return window.document.documentElement.scrollWidth;
+        const { document, innerWidth } = window;
+        const scrollWidth = document.documentElement.scrollWidth;
+        const offenders: string[] = [];
+        if (scrollWidth > innerWidth + 1) {
+          for (const element of Array.from(document.querySelectorAll("body *")).reverse()) {
+            const rect = element.getBoundingClientRect();
+            if (!rect.width || !rect.height) continue;
+            const contentRight = getComputedStyle(element).overflowX === "visible"
+              ? rect.left + element.scrollWidth
+              : rect.right;
+            if (Math.max(rect.right, contentRight) <= innerWidth + 1) continue;
+            if (element.closest('[aria-hidden="true"]')) continue;
+            const selector = element.id ? `#${element.id}` : element.localName;
+            offenders.push(`${selector}: ${Math.round(rect.width)}/${element.scrollWidth}px`);
+            if (offenders.length === 6) break;
+          }
+        }
+        return { scrollWidth, offenders };
       });
       assert.equal(
         scrollWidth <= width + 1,
         true,
-        `Переполнение на ширине ${width}: ${scrollWidth}px`
+        `Переполнение на ширине ${width}: ${scrollWidth}px${offenders.length ? ` (${offenders.join(", ")})` : ""}`
       );
     }
   }
