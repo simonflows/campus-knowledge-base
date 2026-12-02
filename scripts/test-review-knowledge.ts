@@ -2,7 +2,7 @@ import "next/dist/server/node-environment-baseline";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { ListTablesCommand } from "@aws-sdk/client-dynamodb";
-import { GetCommand, PutCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, PutCommand, ScanCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
 import { NextRequest } from "next/server";
 import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
 import { createWorkStore } from "next/dist/server/async-storage/work-store";
@@ -14,6 +14,8 @@ import {
   PATCH as updateEditRequest,
 } from "../app/api/knowledge/cards/[id]/edit-requests/route";
 import { POST as moderate } from "../app/api/knowledge/cards/[id]/moderation/route";
+import { GET as listWorkflows, POST as createWorkflow } from "../app/api/workflows/route";
+import { PATCH as updateWorkflow } from "../app/api/workflows/[id]/route";
 import { POST as syncCard } from "../app/api/knowledge/cards/[id]/sync/route";
 import { PATCH as patchCardType } from "../app/api/knowledge/card-types/[id]/route";
 import { SESSION_COOKIE, signSessionToken } from "../lib/auth-server";
@@ -23,8 +25,10 @@ import { getCardVersionId } from "../lib/knowledge-versions";
 import {
   knowledgeSeedCards,
   type CardTypeDefinition,
+  type KnowledgeCard,
   type ProjectCard,
 } from "../lib/knowledge";
+import type { WorkflowRecord } from "../lib/workflow";
 import { getAllCardTypes } from "../lib/models";
 import { TableName } from "../lib/schema";
 import { buildCustomFieldValuesSchema } from "../lib/validation/knowledge";
@@ -91,7 +95,7 @@ function withAdmin<T>(
   const request = new NextRequest("http://localhost:8080" + path, {
     method,
     headers,
-    body: JSON.stringify(body),
+    ...(method !== "GET" && { body: JSON.stringify(body) }),
   });
   const requestStore = createRequestStoreForAPI(
     request,
@@ -132,6 +136,43 @@ function withAdmin<T>(
     )
   );
 }
+
+test("a dispute can link the published card while a new edition is pending, and hides an unavailable link on readback", async (context) => {
+  const published = knowledgeSeedCards.find(card => card.type === "laboratory")!;
+  let card: KnowledgeCard | undefined = { ...published, title: "Новая редакция", status: "pending", approvedSnapshot: published, ownerIds: [] };
+  let saved: WorkflowRecord | undefined;
+  useDynamo(context, command => {
+    if (command instanceof GetCommand && command.input.TableName === TableName.KNOWLEDGE_CARDS) return { Item: card };
+    if (command instanceof GetCommand && command.input.TableName === TableName.WORKFLOW_RECORDS) return { Item: saved };
+    if (command instanceof ScanCommand && command.input.TableName === TableName.WORKFLOW_RECORDS) return { Items: saved ? [saved] : [] };
+    assert.ok(command instanceof TransactWriteCommand);
+    saved = command.input.TransactItems?.[0]?.Put?.Item as WorkflowRecord;
+    return {};
+  });
+  const profile = "demo-pr-susu";
+  const path = "/api/workflows";
+  const evidence = { statement: "Первая оценка площади", object: "Лаборатория", year: 2026, unit: "м²", state: "plan", url: "https://example.org/plan" };
+  const body = {
+    kind: "dispute", operationId: crypto.randomUUID(), title: "Сверить площадь лаборатории",
+    responsibleId: profile, evidence: [evidence, { ...evidence, statement: "Обновлённая оценка площади" }], cardId: published.id,
+  };
+  const created = await withAdmin(path, createWorkflow, "", { profile, body });
+  assert.equal(created.status, 201);
+  const { record } = await created.json();
+  assert.equal(record.cardId, published.id);
+  const decide = { action: "resolve", operationId: crypto.randomUUID(), version: record.version, decision: "Использовать площадь из официального паспорта." };
+  const apply = (body: object) => withAdmin(path + "/" + record.id, updateWorkflow, record.id, { profile, method: "PATCH", body });
+  const resolved = await apply(decide);
+  assert.equal(resolved.status, 200);
+  const resolvedVersion = (await resolved.json()).record.version;
+  assert.equal((await apply(decide)).status, 200);
+  assert.equal((await apply({ ...decide, operationId: crypto.randomUUID(), version: resolvedVersion })).status, 409);
+
+  card = undefined;
+  const listed = await withAdmin(path, listWorkflows, "", { profile, method: "GET" });
+  assert.equal(listed.status, 200);
+  assert.equal((await listed.json()).items[0].record.cardId, null);
+});
 
 test("A required custom field rejects whitespace-only values", () => {
   assert.equal(

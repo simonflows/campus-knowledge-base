@@ -191,6 +191,30 @@ const labRequest = {
   cards: [lab],
 };
 
+test("unrelated approved records do not crowd a staff answer out of the model context", async () => {
+  const project = knowledgeSeedCards.find((card) => card.type === "project")!;
+  const otherCards = Array.from({ length: 60 }, (_, index) => ({
+    ...project,
+    id: "fixture-archive-" + index,
+    title: "Архив наблюдений " + index,
+    referenceDescription: "Ведётся календарь фенологических наблюдений. ".repeat(24),
+  }));
+  let offered: string[] = [];
+  const answer = await answerCanonChat({
+    ...labRequest,
+    cards: [...otherCards, lab],
+    ask: async (_request, _account, _instruction, payload) => {
+      const { sources, summaryOptions } = JSON.parse(payload);
+      offered = sources.map((source: { cardId: string }) => source.cardId);
+      const { sourceId, factId } = summaryOptions[0];
+      return { status: "ready", output: { quotes: [{ sourceId, factId }], service: null, clarify: false } };
+    },
+  });
+  assert.equal(answer.status, "ready");
+  assert.deepEqual(offered, [lab.id]);
+  assert.equal(answer.citations[0]?.cardId, lab.id);
+});
+
 test("short answers omit dangling URL-only source footers while keeping plans and full quotations", async () => {
   const narrative = "Робот KUKA помогает создавать модели. В 2024 году институт объявил о намерении открыть отдельную лабораторию.";
   const card = { ...lab, referenceDescription: narrative + "\n\nМИДиС — https://example.org/source\nМИДиС (2024-10-18) — https://example.org/plan" };

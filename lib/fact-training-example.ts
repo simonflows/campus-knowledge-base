@@ -28,10 +28,26 @@ export function buildApprovedFactExample(input: KnowledgeCard[], versionId: (car
       if (sentence.length >= 45 && sentence.length <= 400) candidates.push(sentence);
     }
   }
-  const sentences = [...new Set(candidates)].slice(0, 24).filter(sentence => {
-    const result = checkFactText(sentence, cards);
-    return result.summary.green > 0 && result.summary.red + result.summary.yellow === 0;
-  }).slice(0, 4);
+  // Use one complete passage per object so the example covers several subjects.
+  const segmenter = new Intl.Segmenter("ru", { granularity: "sentence" });
+  const supporting: string[] = [];
+  for (const card of cards) {
+    if (card.type !== "laboratory" && card.type !== "project" && card.type !== "university") continue;
+    const first = segmenter.segment(card.referenceDescription).containing(0)?.segment.trim();
+    if (first && first.length >= 45 && first.length <= 320 && /[.!?]$/u.test(first) && !/https?:/iu.test(first)) {
+      supporting.push(first);
+    }
+    if (supporting.length >= 24) break;
+  }
+  const sentences: string[] = [];
+  let confirmed = 0;
+  for (const sentence of new Set([...candidates.slice(0, 12), ...supporting])) {
+    const next = checkFactText([...sentences, sentence].join("\n\n"), cards);
+    if (next.summary.red || next.summary.yellow || next.summary.green <= confirmed) continue;
+    sentences.push(sentence);
+    confirmed = next.summary.green;
+    if (sentences.length === 5) break;
+  }
   if (!sentences.length) return null;
   const text = sentences.join("\n\n");
   const result = checkFactText(text, cards);

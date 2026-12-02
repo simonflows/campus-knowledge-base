@@ -8,7 +8,7 @@ import { knowledgeSeedCards } from "../lib/knowledge";
 import candidateData from "../data/pilot-0.9.5-candidates.json";
 import { version } from "../package.json";
 
-async function checkCandidateStageGlyphs(page: Page) {
+async function checkCandidateStageMetrics(page: Page) {
   const passport = knowledgeSeedCards.find(({ id }) => id === "campus-passport");
   const candidate = candidateData.cards.find(({ card }) => card.id === "campus-passport")?.card;
   assert.ok(passport?.type === "campus" && candidate?.campusMetrics);
@@ -27,7 +27,17 @@ async function checkCandidateStageGlyphs(page: Page) {
     AppRouterContext.Provider,
     { value: { back() {}, forward() {}, push() {}, replace() {}, refresh() {}, prefetch() {}, bfcacheId: "test" } },
     createElement(HomeDashboard, {
-      passport: { ...passport, campusMetrics: candidate.campusMetrics },
+      passport: {
+        ...passport,
+        campusMetrics: candidate.campusMetrics.map((metric) =>
+          metric.label === "Первая очередь гостиниц"
+            ? {
+                ...metric,
+                basis: { url: "https://www.susu.ru/", locator: "п. 2" },
+              }
+            : metric
+        ),
+      },
       universities: [],
       cardsCount: 1,
       showExampleData: false,
@@ -35,15 +45,21 @@ async function checkCandidateStageGlyphs(page: Page) {
     })
   ));
   await page.setContent(markup);
-  const glyphs: string[] = [];
-  for (const label of ["Первая очередь гостиниц", "Вторая очередь гостиниц"]) {
-    const icon = page.locator(".atlas-metric-card")
-      .filter({ has: page.locator("dt", { hasText: label }) })
-      .locator(".atlas-metric-icon svg");
-    assert.equal(await icon.count(), 1, label);
-    glyphs.push(await icon.innerHTML());
+  for (const [label, value, note] of [
+    ["Первая очередь гостиниц", "2 корпуса, 336 мест", "22.03.2024"],
+    ["Вторая очередь гостиниц", "6 корпусов, 3 064 места", "16.06.2026"],
+  ]) {
+    const metric = page.locator(".atlas-metric-card")
+      .filter({ has: page.locator("dt", { hasText: label }) });
+    assert.equal(await metric.count(), 1, label);
+    assert.ok((await metric.innerText()).replace(/\s+/g, " ").includes(value));
+    assert.ok(!(await metric.innerText()).includes(note));
+    assert.equal(await metric.locator("svg").count(), 0, label);
   }
-  assert.notEqual(glyphs[0], glyphs[1], "The two hotel stages use distinct glyphs");
+  assert.equal(
+    await page.getByRole("link", { name: "Документ-основание · п. 2" }).getAttribute("href"),
+    "https://www.susu.ru/"
+  );
 }
 
 async function checkUi099(page: Page) {
@@ -61,11 +77,7 @@ async function checkUi099(page: Page) {
 
   const metrics = page.locator(".atlas-metric-card");
   await metrics.first().waitFor();
-  const glyphs = await metrics.evaluateAll((cards) =>
-    cards.map((card) => [...card.querySelectorAll(".atlas-metric-icon svg")].map(icon => icon.innerHTML))
-  );
-  assert.ok(glyphs.every(icons => icons.length === 1), "Each displayed metric has a glyph");
-  assert.ok(new Set(glyphs.flat()).size > 1, "The dashboard shows distinct metric glyphs");
+  assert.equal(await metrics.locator("svg").count(), 0, "The metrics use typography without decorative icons");
 
   const readContrast = () =>
     trigger.evaluate(async (button) => {
@@ -173,7 +185,7 @@ async function checkUi099(page: Page) {
   }
 
   if (failures.length) throw new Error(failures.join("\n"));
-  return "PASS: homepage metric glyphs, version contrast and keyboard focus, launcher separation";
+  return "PASS: homepage metrics, version contrast and keyboard focus, launcher separation";
 }
 
 async function main() {
@@ -182,8 +194,8 @@ async function main() {
   });
   try {
     const page = await browser.newPage();
-    await checkCandidateStageGlyphs(page);
-    console.log("PASS: rendered test passport uses distinct glyphs for the first and second hotel stages");
+    await checkCandidateStageMetrics(page);
+    console.log("PASS: home shows both hotel-stage values and the attached source");
     console.log(await checkUi099(page));
   } finally {
     await browser.close();

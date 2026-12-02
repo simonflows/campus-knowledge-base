@@ -1,28 +1,23 @@
 import { AppLink as Link } from "@/components/navigation/workspace-navigation";
 import {
   ArrowUpRight,
-  BedDouble,
   BookOpenText,
-  Building2,
-  CalendarRange,
   ChartNoAxesColumnIncreasing,
-  ChevronDown,
   FilePenLine,
-  Files,
+  FolderOpen,
   GraduationCap,
-  Landmark,
-  Maximize2,
+  Mails,
   ScanText,
-  Users,
 } from "lucide-react";
 import { AtlasCover } from "@/components/atlas-cover";
+import { HomeResidentCarousel } from "@/components/home-resident-carousel";
 import { HomeSearch } from "@/components/home-search";
-import { HomeResidentLink } from "@/components/home-resident-link";
+import { HomeSectionLink } from "@/components/home-section-link";
 import { MotionReveal } from "@/components/motion/motion-reveal";
-import masthead from "@/components/workspace-masthead.module.css";
-import { folderIds, type CampusCard } from "@/lib/knowledge";
+import { folderIds, type CampusCard, type CampusMetric } from "@/lib/knowledge";
 import type { University } from "@/lib/data";
-import { cn } from "@/lib/utils";
+import { CampusMetricBasis } from "./knowledge/campus-metric-basis";
+import "./home-dashboard.css";
 
 type Props = {
   passport: CampusCard | null;
@@ -42,50 +37,44 @@ function plural(count: number, one: string, few: string, many: string) {
       : many;
 }
 
-function metricIcon(label: string) {
-  if (/площад/i.test(label)) {
-    return Maximize2;
-  }
-  if (/вместим|континг/i.test(label)) {
-    return Users;
-  }
-  if (/^(?:первая|1-я)\s+очередь/i.test(label)) {
-    return BedDouble;
-  }
-  if (/^(?:вторая|2-я)\s+очередь/i.test(label)) {
-    return Building2;
-  }
-  if (/этап|очеред|срок/i.test(label)) {
-    return CalendarRange;
-  }
-  return Landmark;
-}
+const metricLabels: Record<string, string> = {
+  "Общая площадь объектов": "Площадь объектов",
+  "Стоимость и инвестиции": "Финансирование",
+  "Этапы строительства (3 очереди)": "Этапы ввода",
+  "Вместимость и контингент": "Проживание и учёба",
+};
 
-function MetricValue({ value }: { value: string }) {
-  const display = value.replace(/(?<=\d)\p{Zs}(?=\d{3}\b)/gu, "\u202f");
-  const capacity = display.match(
+function MetricValue({ label, value }: Pick<CampusMetric, "label" | "value">) {
+  const display = value
+    .replace(/(?<=\d)\p{Zs}(?=\d{3}\b)/gu, "\u202f")
+    .replace(/(тыс\.|млрд)\s+(м²|₽)/gu, "$1\u00a0$2");
+  const capacity = label === "Вместимость и контингент" && display.match(
     /^(\d[\d\u202f]*) мест(?: проживания)?\s*\/\s*(\d[\d\u202f]*) (?:уч\.|обучающихся)$/i
   );
-  const parts = display.split(/\s+\/\s+/);
+  const area = label === "Общая площадь объектов" && display.match(
+    /^([\d.,–\u202f-]+)\s+((?:тыс\.\s+)?м²)$/i
+  );
+  const investments = label === "Стоимость и инвестиции" && display.match(
+    /^([\d.,\u202f]+)\s*\/\s*((?:до\s+)?[\d.,\u202f]+)\s+(млрд\s+₽)$/i
+  );
+  const years = label === "Этапы строительства (3 очереди)"
+    ? display.trim().split(/\s*\/\s*/)
+    : [];
+  const phases = years.length === 3 && years.every(year => /^\d{4}(?:[–-]\d{2,4})?$/.test(year));
+  let rows: string[][] = [];
+  if (capacity) rows = [[capacity[1], "мест проживания"], [capacity[2], "обучающихся"]];
+  if (area) rows = [[area[1], area[2]]];
+  if (investments) rows = [[investments[1], investments[3]], [investments[2], investments[3]]];
+
+  if (phases) rows = years.map((year, index) => [year, `${index + 1}-я очередь`]);
+
   return (
-    <dd className="atlas-home-metric-value">
-      {capacity ? (
-        <>
-          <span className="atlas-home-metric-part">
-            <span>{capacity[1]}</span> <small>мест проживания</small>
-          </span>
-          <span className="atlas-home-metric-part">
-            <span>{capacity[2]}</span> <small>обучающихся</small>
-          </span>
-        </>
-      ) : (
-        parts.map((part, index) => (
-          <span key={`${index}:${part}`} className="atlas-home-metric-group">
-            {part}
-            {index < parts.length - 1 ? " / " : ""}
-          </span>
-        ))
-      )}
+    <dd className="atlas-home-metric-value" data-phases={phases || undefined}>
+      {rows.length ? rows.map(([amount, unit], index) => (
+        <span className="atlas-home-metric-part" key={index}>
+          <span className="canon-metric-number">{amount}</span> <small>{unit}</small>
+        </span>
+      )) : value}
     </dd>
   );
 }
@@ -100,20 +89,22 @@ export function HomeDashboard({
   const source =
     passport &&
     `/knowledge?card=${encodeURIComponent(passport.id)}&version=approved`;
+  const canPrepareFromPassport =
+    passport && process.env.CAMPUS_EDITOR_WORKSPACE_ENABLED === "true";
   const shortcuts = [
+    {
+      href: "/knowledge",
+      title: "Справочник",
+      icon: FolderOpen,
+      description: cardsCount
+        ? `${cardsCount.toLocaleString("ru-RU")} ${plural(cardsCount, "карточка", "карточки", "карточек")}${showExampleData ? " для примера" : ""}`
+        : "Пока нет публикаций",
+    },
     {
       href: "#university-heading",
       title: "Вузы-резиденты",
       icon: GraduationCap,
       description: `${universities.length} ${plural(universities.length, "вуз", "вуза", "вузов")} в кампусе`,
-    },
-    {
-      href: "/knowledge",
-      title: "Карточки справочника",
-      icon: Files,
-      description: cardsCount
-        ? `${cardsCount.toLocaleString("ru-RU")} ${plural(cardsCount, "карточка", "карточки", "карточек")}${showExampleData ? " для примера" : ""}`
-        : "Пока нет публикаций",
     },
     {
       href: source ?? `/knowledge?folder=${folderIds.campus}`,
@@ -123,7 +114,7 @@ export function HomeDashboard({
     },
     {
       href: "/check",
-      title: "Проверить текст",
+      title: "Проверка фактов",
       icon: ScanText,
       description: "Сверка с источниками",
     },
@@ -143,6 +134,13 @@ export function HomeDashboard({
       iconMotion: "chart",
       icon: ChartNoAxesColumnIncreasing,
     },
+    {
+      href: "/requests",
+      title: "Запросы вузам",
+      text: "Уточните сведения у ответственной команды вуза.",
+      iconMotion: "mail",
+      icon: Mails,
+    },
   ] as const;
 
   const passportMetrics = passport
@@ -153,56 +151,63 @@ export function HomeDashboard({
   const research = passport?.campusMetrics.find(
     (metric) =>
       /лаборатор/i.test(metric.label) &&
-      metric.note &&
       !passportMetrics.includes(metric)
   );
+
+  const researchTopics = research?.label === "Лаборатории и продуктовый портфель"
+    ? research.note?.match(/^([\s\S]+[.!?])\s+(Региональный портфель):\s+([\s\S]+)$/u)
+    : null;
 
   const searchExamples = [
     "Редактор",
     passportMetrics.some((metric) => /площад/i.test(metric.label))
       ? "Площадь кампуса"
-      : "Проверка текста",
+      : "Проверка фактов",
     hasMidisPassport ? "МИДиС" : "Аналитика",
   ];
 
   return (
     <>
       <AtlasCover
-        links={
-          shortcuts.map(({ href, title, icon: Icon, description }) => (
-            <Link key={title} className="atlas-scene-card" href={href}>
-              <Icon
-                className="atlas-card-glyph"
-                strokeWidth={1.6}
-                aria-hidden="true"
-              />
-              <span>
-                <strong>{title}</strong>
-                <small>{description}</small>
-              </span>
-            </Link>
-          ))
-        }
+        links={shortcuts.map(({ href, title, icon: Icon, description }) => {
+          const Shortcut = href.startsWith("#") ? HomeSectionLink : Link;
+          return (
+            <li key={href}>
+              <Shortcut href={href}>
+                <span className="canon-home-shortcut-icon" aria-hidden="true">
+                  <Icon size={20} strokeWidth={1.65} />
+                </span>
+                <span className="canon-home-shortcut-text">
+                  <strong>{title}</strong>
+                  <small>{description}</small>
+                </span>
+                <ArrowUpRight className="canon-home-shortcut-arrow" size={15} aria-hidden="true" />
+              </Shortcut>
+            </li>
+          );
+        })}
       >
-        <h1 className={masthead.title} id="campus-title">
-          Справочник кампуса{" "}
-          <span className="atlas-hero-title-accent">«Южный Урал»</span>
+        <h1 id="campus-title">
+          Справочник кампуса <span>«Южный Урал»</span>
         </h1>
-        <p className="atlas-lead">
-          Найдите сведения о вузах, строительстве и лабораториях кампуса.
-          Проверьте факты по источникам.
+        <p className="canon-home-subtitle">
+          <span>Единый ИИ-агент для медиакоманд</span>
+          <span aria-hidden="true">Найдите сведения о вузах и проектах</span>
+          <span aria-hidden="true">Проверьте факты по источникам</span>
+          <span aria-hidden="true">Подготовьте пост или сценарий</span>
+          <span aria-hidden="true">Запросите данные у вузов</span>
         </p>
         <HomeSearch examples={searchExamples} />
       </AtlasCover>
 
-      <section className="atlas-passport" aria-labelledby="campus-metrics">
+      <section className="atlas-passport canon-home-section" aria-labelledby="campus-metrics">
         <div className="wrap atlas-wrap">
           <MotionReveal>
             <div className="atlas-section-heading">
               <h2 id="campus-metrics">Показатели кампуса</h2>
               {source && (
                 <Link className="atlas-inline" href={source}>
-                  Паспорт и источники <ArrowUpRight size={17} />
+                  Паспорт и источники <ArrowUpRight size={17} aria-hidden="true" />
                 </Link>
               )}
             </div>
@@ -212,126 +217,132 @@ export function HomeDashboard({
               На этой странице показаны демонстрационные данные.
             </p>
           )}
-          {passportMetrics.length ? (
-            <dl className="atlas-metrics atlas-bento-metrics">
-              {passportMetrics.map((m, index) => {
-                const MetricIcon = metricIcon(m.label);
-                return (
-                  <MotionReveal key={m.label} delayMs={index * 65}>
-                    <div className="atlas-metric-card">
-                      <div className="atlas-metric-head">
-                        <dt>{m.label}</dt>
-                        <span className="atlas-metric-icon" aria-hidden="true">
-                          <MetricIcon size={18} strokeWidth={1.75} />
-                        </span>
-                      </div>
-                      <MetricValue value={m.value} />
-                      {m.note && (
-                        <dd className="atlas-metric-note">
-                          <details>
-                            <summary>
-                              Подробнее
-                              <span className="sr-only">
-                                {" "}
-                                о показателе «{m.label}»
-                              </span>
-                              <ChevronDown size={14} aria-hidden="true" />
-                            </summary>
-                            <p>{m.note}</p>
-                          </details>
-                        </dd>
-                      )}
+          <div className={passportMetrics.length || research ? "canon-passport-summary" : undefined}>
+            {passportMetrics.length > 0 && (
+              <dl className="atlas-metrics canon-home-metrics">
+                {passportMetrics.map((metric, index) => (
+                  <div className="atlas-metric-card" key={`${index}:${metric.label}`}>
+                    <dt>{metricLabels[metric.label] ?? metric.label}</dt>
+                    <MetricValue label={metric.label} value={metric.value} />
+                    {metric.basis && (
+                      <dd className="atlas-metric-note">
+                        <CampusMetricBasis metric={metric} />
+                      </dd>
+                    )}
+                  </div>
+                ))}
+              </dl>
+            )}
+            {!passportMetrics.length && (
+              <p className="atlas-source-note">
+                {passport
+                  ? "Сводные показатели ещё не опубликованы. Откройте паспорт кампуса, чтобы посмотреть доступные сведения."
+                  : "Утверждённый паспорт пока не опубликован."}
+              </p>
+            )}
+            {research && (
+              <section className="atlas-passport-context" aria-label={research.label}>
+                {researchTopics ? (
+                  <div className="canon-research-topics">
+                    <div>
+                      <h3>Лаборатории</h3>
+                      <p>{researchTopics[1]}</p>
                     </div>
-                  </MotionReveal>
-                );
-              })}
-            </dl>
-          ) : (
-            <p className="atlas-source-note">
-              {passport
-                ? "Сводные показатели ещё не опубликованы. Откройте паспорт кампуса, чтобы посмотреть доступные сведения."
-                : "Утверждённый паспорт пока не опубликован."}
-            </p>
-          )}
-          {research && (
-            <div className="atlas-passport-context">
-              <strong>{research.label}</strong>
-              <p>{research.note}</p>
-            </div>
-          )}
+                    <div>
+                      <h3>{researchTopics[2]}</h3>
+                      <p>{researchTopics[3]}</p>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <h3>{research.label}</h3>
+                    <p>{research.note || research.value}</p>
+                  </>
+                )}
+                <div className="canon-research-basis"><CampusMetricBasis metric={research} /></div>
+              </section>
+            )}
+          </div>
         </div>
       </section>
 
       <section
-        className="atlas-universities wrap atlas-wrap"
+        className="atlas-universities wrap atlas-wrap canon-home-section"
         aria-labelledby="university-heading"
       >
-        <MotionReveal>
           <div className="atlas-section-heading">
             <h2 id="university-heading" tabIndex={-1}>Вузы-резиденты</h2>
+            <Link className="atlas-inline" href={`/knowledge?folder=${folderIds.universities}`}>
+              Все вузы и лаборатории <ArrowUpRight size={16} aria-hidden="true" />
+            </Link>
           </div>
-        </MotionReveal>
-        <div className="atlas-bento-universities">
-          {universities.map((u, index) => (
-            <MotionReveal key={u.id} delayMs={index * 45}>
-              <div className="atlas-uni-card">
-                <HomeResidentLink id={u.id}
-                  href={`/knowledge?folder=${encodeURIComponent(folderIds.university(u.id))}`}
-                >
-                  <div className="atlas-uni-top">
-                    <span
-                      className={cn("atlas-uni-monogram", u.accent)}
-                      aria-hidden="true"
-                    >
-                      {u.monogram}
-                    </span>
-                    <ArrowUpRight
-                      className="atlas-uni-arrow"
-                      size={17}
-                      aria-hidden="true"
-                    />
-                  </div>
-                  <div className="atlas-uni-name">
-                    <strong>{u.shortName}</strong>
-                    <span>{u.fullName}</span>
-                  </div>
-                  <div className="atlas-uni-tags">
-                    {u.tags.slice(0, 3).map((tag) => (
-                      <span key={tag}>{tag}</span>
-                    ))}
-                  </div>
-                </HomeResidentLink>
-              </div>
-            </MotionReveal>
-          ))}
-          <MotionReveal delayMs={universities.length * 45}>
-            <div className="atlas-uni-card atlas-uni-cta">
-              <Link
-                href={`/knowledge?folder=${folderIds.universities}`}
-                className="atlas-uni-link"
-              >
-                <div className="atlas-uni-top">
-                  <span className="atlas-uni-monogram" aria-hidden="true">
-                    <GraduationCap size={18} strokeWidth={1.7} />
-                  </span>
-                  <ArrowUpRight
-                    className="atlas-uni-arrow"
-                    size={17}
-                    aria-hidden="true"
-                  />
-                </div>
-                <div className="atlas-uni-name">
-                  <strong>Все вузы и лаборатории</strong>
-                  <span>Карточки вузов, лабораторий и проектов</span>
-                </div>
-              </Link>
+          <HomeResidentCarousel
+          residents={universities.map((university) => ({
+            ...university,
+            href: `/knowledge?folder=${encodeURIComponent(folderIds.university(university.id))}`,
+          }))}
+        />
+      </section>
+
+      <section
+        className="wrap atlas-wrap canon-home-section canon-projects"
+        aria-labelledby="campus-projects"
+      >
+        <div className="atlas-section-heading">
+          <h2 id="campus-projects">Проекты кампуса</h2>
+        </div>
+        <div className="canon-home-project-links">
+          <Link href={`/knowledge?folder=${folderIds.joint}`}>
+            <div>
+              <h3>Совместные проекты</h3>
+              <p>Найдите проекты нескольких вузов по общей карточке с участниками, партнёрами и результатами.</p>
             </div>
-          </MotionReveal>
+            <ArrowUpRight size={20} aria-hidden="true" />
+          </Link>
+          <Link href={`/knowledge?folder=${folderIds.rioProjects}`}>
+            <div>
+              <h3>Проекты АНО «РИОН»</h3>
+              <p>Посмотрите инициативы АНО «РИОН», у которых нет отдельного вуза-инициатора.</p>
+            </div>
+            <ArrowUpRight size={20} aria-hidden="true" />
+          </Link>
         </div>
       </section>
 
       <section
-        className="atlas-resources wrap atlas-wrap"
+        className="wrap atlas-wrap canon-home-section canon-publishing"
+        aria-labelledby="campus-publishing"
+      >
+        <div className="canon-home-publishing-panel">
+          <div className="atlas-section-heading">
+            <h2 id="campus-publishing">Цифры для публикации</h2>
+          </div>
+          <p>
+            {canPrepareFromPassport
+              ? "Начните материал с утверждённого паспорта. Подробности об очередях строительства и общежитиях доступны в справочнике."
+              : "Сверьте подробности об очередях строительства и общежитиях перед публикацией."}
+          </p>
+          <div className="canon-home-publishing-actions">
+            {canPrepareFromPassport && (
+              <Link
+                className="canon-home-publishing-start"
+                href={`/editor?${new URLSearchParams({ source: passport.id })}`}
+              >
+                Подготовить материал <ArrowUpRight size={17} aria-hidden="true" />
+              </Link>
+            )}
+            <Link
+              className="atlas-inline"
+              href={`/knowledge?folder=${encodeURIComponent(folderIds.chkkParameters)}`}
+            >
+              Строительство и размещение <ArrowUpRight size={17} aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <section
+        className="atlas-resources wrap atlas-wrap canon-home-section"
         aria-labelledby="work-tools"
       >
         <MotionReveal>

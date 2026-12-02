@@ -57,6 +57,7 @@ async function verifyAppliedExplanation(
   original: RegExp,
   adapted: RegExp
 ) {
+  await page.getByText("Другие действия", { exact: true }).click();
   await page
     .getByRole("button", {
       name: "Объяснить для другой аудитории",
@@ -64,9 +65,13 @@ async function verifyAppliedExplanation(
     })
     .click();
   await page.getByLabel("Аудитория", { exact: true }).fill("Абитуриенты");
+  await page.getByText("Источники из справочника", { exact: true }).click();
   await page
     .getByRole("checkbox", { name: /Виртуальный тренажёр травмпункта/ })
     .check();
+  await page
+    .getByRole("button", { name: "Подготовить с ИИ", exact: true })
+    .click();
   await page
     .getByRole("checkbox", { name: /Разрешаю передать параметры задачи/ })
     .check();
@@ -139,14 +144,41 @@ async function verifyManualDrafts(
   const videoTitle = "QA личный сценарий " + suffix;
   await openChoice(page, origin, /Пост для соцсетей/);
   await page.getByLabel("Тема", { exact: true }).fill(postTitle);
+  await page
+    .getByRole("contentinfo")
+    .getByRole("link", { name: "Проверка фактов", exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Перейти без сохранения?" })
+    .getByRole("button", { name: "Остаться", exact: true })
+    .click();
   await page.getByLabel("Площадка", { exact: true }).fill("VK");
+  assert.equal(
+    await page
+      .getByRole("checkbox", { name: /Разрешаю передать параметры задачи/ })
+      .isVisible(),
+    false
+  );
+  await page.getByText("Свой текст или вводные", { exact: true }).click();
   await page
     .getByLabel("Свой материал или вводные")
     .fill("Личный текст для проверки");
+  await page.getByText("Источники из справочника", { exact: true }).click();
   const source = page.getByRole("checkbox", {
     name: /Виртуальный тренажёр травмпункта/,
   });
   await source.check();
+  await page.getByText("Источники из справочника", { exact: true }).click();
+  await page.getByRole("button", { name: "Черновики", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Текущий материал", exact: true })
+    .click();
+  assert.equal(
+    await page.getByLabel("Тема", { exact: true }).inputValue(),
+    postTitle
+  );
+  await page.getByText("Источники из справочника", { exact: true }).click();
+  assert.equal(await source.isChecked(), true);
   await page
     .getByRole("button", { name: "Написать вручную", exact: true })
     .click();
@@ -161,6 +193,12 @@ async function verifyManualDrafts(
     .getByRole("status")
     .filter({ hasText: "Черновик сохранён" })
     .waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Сохранить черновик", exact: true })
+      .isDisabled(),
+    true
+  );
   const post = page.url();
   assert.match(new URL(post).search, /^\?draft=media-/u);
   await page.reload();
@@ -168,6 +206,7 @@ async function verifyManualDrafts(
     await page.getByLabel("Текст поста").inputValue(),
     "Личный текст для проверки"
   );
+  await page.getByText("Источники и пробелы", { exact: true }).click();
   await page
     .getByRole("link", { name: /Виртуальный тренажёр травмпункта/ })
     .waitFor();
@@ -301,11 +340,15 @@ async function verifyOriginalRetry(page: Page, origin: string) {
   await page.goto(
     `${origin}/editor?run=${runId}&source=joint-midis-susmu-trauma`
   );
+  await page.getByText("Источники из справочника", { exact: true }).click();
   const source = page.getByRole("checkbox", {
     name: /Виртуальный тренажёр травмпункта/,
     checked: true,
   });
   await source.waitFor();
+  await page
+    .getByRole("button", { name: "Подготовить с ИИ", exact: true })
+    .click();
   await page
     .getByRole("checkbox", { name: /Разрешаю передать параметры задачи/ })
     .check();
@@ -328,7 +371,11 @@ async function verifyOriginalRetry(page: Page, origin: string) {
   assert.equal(payload.runRevision, 3);
   assert.equal(payload.allowModel, true);
   await page.reload();
+  await page.getByText("Источники из справочника", { exact: true }).click();
   await source.uncheck();
+  await page
+    .getByRole("button", { name: "Подготовить с ИИ", exact: true })
+    .click();
   await page
     .getByRole("button", { name: "Начать новый запуск", exact: true })
     .waitFor();
@@ -338,6 +385,13 @@ async function verifyOriginalRetry(page: Page, origin: string) {
       .count(),
     0
   );
+  await page
+    .getByRole("button", { name: "К выбору задачи", exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Перейти без сохранения?" })
+    .getByRole("button", { name: "Перейти", exact: true })
+    .click();
 }
 
 const newsSources = {
@@ -536,6 +590,7 @@ async function verifyDistribution(
   const api = origin + "/api/analytics/distribution";
   const staff = await openAs(browser, origin, auth.staff);
   await staff.page.goto(origin + "/editor");
+  await staff.page.getByText("Другие форматы", { exact: true }).click();
   await staff.page
     .getByRole("button", { name: /Найти, чего не хватает/ })
     .click();
@@ -554,14 +609,21 @@ async function verifyDistribution(
     "/editor?run=" + auth.staffResumeId
   );
   await recovery.click();
+  const discardBrief = staff.page.getByRole("dialog", {
+    name: "Перейти без сохранения?",
+    exact: true,
+  });
+  await discardBrief.waitFor();
+  await discardBrief
+    .getByRole("button", { name: "Перейти", exact: true })
+    .click();
+  await staff.page.waitForURL(
+    (address) => address.searchParams.get("run") === auth.staffResumeId
+  );
   await staff.page
     .getByRole("button", { name: "Продолжить подготовку", exact: true })
     .waitFor();
-  for (const action of [
-    staff.page.getByRole("button", { name: "К выбору задачи", exact: true }),
-    staff.page.getByRole("link", { name: "Черновики статей", exact: true }),
-  ]) {
-    await action.click();
+  async function verifyNavigationBlocked() {
     await staff.page
       .getByRole("status")
       .filter({ hasText: "Остановите подготовку" })
@@ -571,6 +633,17 @@ async function verifyDistribution(
       auth.staffResumeId
     );
   }
+  await staff.page
+    .getByRole("button", { name: "К выбору задачи", exact: true })
+    .click();
+  await verifyNavigationBlocked();
+  await staff.page
+    .getByRole("button", { name: "Черновики", exact: true })
+    .click();
+  await staff.page
+    .getByRole("link", { name: "Черновики статей", exact: true })
+    .click();
+  await verifyNavigationBlocked();
   await staff.page
     .getByRole("button", { name: "Продолжить подготовку", exact: true })
     .click();

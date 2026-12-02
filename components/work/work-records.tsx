@@ -5,6 +5,7 @@ import { WorkspaceExternalLink } from "@/components/navigation/workspace-navigat
 import { useWorkspaceRequest } from "@/components/demo/workspace-transport";
 
 import { AppLink as Link } from "@/components/navigation/workspace-navigation";
+import { knowledgeVersionHref } from "@/components/knowledge/knowledge-version-panel";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, ArrowUpRight, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -158,8 +159,8 @@ function PackageDetails({ item, data, editable, busy, save }: {
   );
 }
 
-function DisputeDetails({ record, linkedTitle, canDecide, busy, save }: {
-  record: SourceDispute; linkedTitle?: string; canDecide: boolean; busy: boolean;
+function DisputeDetails({ record, linkedSource, canDecide, busy, save }: {
+  record: SourceDispute; linkedSource?: WorkData["sources"][number]; canDecide: boolean; busy: boolean;
   save: (fields: MutationFields) => Promise<boolean>;
 }) {
   const [comment, setComment] = useState("");
@@ -167,8 +168,8 @@ function DisputeDetails({ record, linkedTitle, canDecide, busy, save }: {
   const open = record.status === "open";
   return (
     <>
-      {record.cardId && linkedTitle && (
-        <Link className={styles.textLink} href={`/knowledge?card=${encodeURIComponent(record.cardId)}`}>{linkedTitle}</Link>
+      {linkedSource && (
+        <Link className={styles.textLink} href={knowledgeVersionHref(linkedSource.cardId, linkedSource.versionId)}>{linkedSource.title}</Link>
       )}
       <section className={styles.recordSection} aria-labelledby="dispute-evidence">
         <h3 id="dispute-evidence">Что говорят источники</h3>
@@ -352,7 +353,7 @@ export function WorkRecordDetail({ section, id, initial, data, onChanged }: {
         onSave={save} onCancel={() => setEditing(false)} />}
       {record.kind === "package"
         ? <PackageDetails item={item} data={data} editable={editable} busy={actionsDisabled} save={save} />
-        : <DisputeDetails record={record} linkedTitle={data.sources.find((source) => source.cardId === record.cardId)?.title}
+        : <DisputeDetails record={record} linkedSource={data.sources.find((source) => source.cardId === record.cardId)}
           canDecide={canDecide} busy={actionsDisabled} save={save} />}
       <details className={styles.history}>
         <summary>История</summary>

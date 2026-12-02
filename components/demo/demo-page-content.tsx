@@ -9,6 +9,7 @@ import { RequestsWorkspace } from "@/components/requests/requests-workspace";
 import { WorkWorkspace } from "@/components/work/work-workspace";
 import { normalizeWorkSection } from "@/components/work/work-state";
 import { AppLink } from "@/components/navigation/workspace-navigation";
+import { VersionHistory } from "@/components/navigation/version-history";
 import { getAnalyticsExamples } from "@/lib/analytics";
 import { buildApprovedFactExample } from "@/lib/fact-training-example";
 import { demoCardVersionId } from "@/lib/browser-demo-version";
@@ -67,6 +68,8 @@ export function DemoPageContent({
     ).length,
   }));
   switch (pathname) {
+    case "/versions":
+      return <VersionHistory />;
     case "/knowledge": {
       const approved = params.get("version") === "approved";
       const folder = params.get("folder");

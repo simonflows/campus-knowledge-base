@@ -49,6 +49,7 @@ OLD_DROPINS = [
     "27-release-099.conf", "28-release-100.conf",
 ]
 TTL_TABLES = ("account-sessions", "account-rate-limits")
+WORKSPACE_TABLE = "editor-workspace"
 TABLES = frozenset({
     "editorial-documents", "editorial-revisions", "information-requests",
     "knowledge-articles", "knowledge-card-types", "knowledge-card-versions",
@@ -73,13 +74,14 @@ class Update:
     inherited_dropins: tuple[str, ...] = ()
     block_old_writer_after_open: bool = False
     adds_workspace: bool = False
+    existing_workspace: bool = False
 
     def override(self, image, policy, frozen):
-        body = override_content(image, self.run, policy, frozen)
-        if self.adds_workspace:
-            body += f'      CAMPUS_EDITOR_WORKSPACE_ENABLED: "{str(not frozen).lower()}"\n'
-            body += f'      CAMPUS_DISTRIBUTION_AI_ENABLED: "{str(not frozen).lower()}"\n'
-        return body
+        return override_content(image, self.run, policy, frozen, workspace=self.has_workspace)
+
+    @property
+    def has_workspace(self):
+        return self.adds_workspace or self.existing_workspace
 
     def work(self, state):
         return state / f"release{self.series}-{self.run}"
@@ -89,6 +91,9 @@ class Update:
 
     def restore_prefix(self):
         return f"qa095-{self.series}-{self.run}-old-"
+
+    def frozen_restore_prefix(self):
+        return f"qa095-{self.series}-{self.run}-new-"
 
     def writer_fence(self, work):
         return work / "new-writer-allowed.json"
@@ -175,14 +180,16 @@ def pin_content(work, revision, boot_command=None):
             f"ExecStart=\nExecStart={cmd} up --wait --wait-timeout 90\nExecStop=\nExecStop={cmd} stop\n")
 
 
-def override_content(image, run_id, policy, frozen, accounts=True):
+def override_content(image, run_id, policy, frozen, accounts=True, *, workspace=False):
     label = LABEL if accounts else "canon.release099.run"
     return (f'services:\n  app:\n    image: "{image}"\n    restart: "{policy}"\n'
             f'    labels:\n      {label}: "{run_id}"\n    environment:\n'
             f'      CANON_DEPLOY_FREEZE_WRITES: "{str(frozen).lower()}"\n'
             f'      CANON_DISK_RECOVERY: "{str(not frozen).lower()}"\n'
             + ('      CAMPUS_EMAIL_ACCOUNTS_ENABLED: "false"\n' if accounts else '')
-            + ('      CAMPUS_YANDEX_OAUTH_ENABLED: "false"\n' if frozen else ''))
+            + ('      CAMPUS_YANDEX_OAUTH_ENABLED: "false"\n' if frozen else '')
+            + (f'      CAMPUS_EDITOR_WORKSPACE_ENABLED: "{str(not frozen).lower()}"\n'
+               f'      CAMPUS_DISTRIBUTION_AI_ENABLED: "{str(not frozen).lower()}"\n' if workspace else ''))
 
 
 def identity(revision, image, run_id, version=VERSION):
@@ -242,13 +249,14 @@ def baseline():
     return base, build / "source", conditions, gate_files
 
 
-def check_config(work, pin_name, revision, image, run_id, accounts=True, *, boot_command=None):
+def check_config(work, pin_name, revision, image, run_id, accounts=True, *, boot_command=None, workspace=False):
     pin = DROPINS / pin_name
     override = work / "image.override.yml"
     private(pin)
     private(override)
     check(pin.read_bytes() == pin_content(work, revision, boot_command).encode())
-    check(override.read_bytes() == override_content(image, run_id, "unless-stopped", False, accounts).encode())
+    check(override.read_bytes() == override_content(image, run_id, "unless-stopped", False, accounts,
+                                                   workspace=workspace).encode())
 
 
 def prop(name):
@@ -372,9 +380,10 @@ if (!(/^[-_a-zA-Z0-9]{1,128}$/.test(e.YANDEX_OAUTH_CLIENT_ID?.trim() || '') &&
            predicate + "require('./deploy/preflight.ts');"])
 
 
-def ttl_check(image):
+def ttl_check(image, *, workspace=False):
     # This probe uses only DescribeTimeToLive on existing production tables.
-    predicate = """
+    tables = [*TTL_TABLES, WORKSPACE_TABLE] if workspace else TTL_TABLES
+    predicate = "const ttlTables = " + json.dumps(tables) + ";\n" + """
 const {DynamoDBClient, DescribeTimeToLiveCommand} = require('@aws-sdk/client-dynamodb');
 const e = process.env;
 const client = new DynamoDBClient({
@@ -382,7 +391,7 @@ const client = new DynamoDBClient({
   credentials: {accessKeyId: e.AWS_ACCESS_KEY_ID, secretAccessKey: e.AWS_SECRET_ACCESS_KEY,
                 sessionToken: e.AWS_SESSION_TOKEN},
 });
-Promise.all(['account-sessions', 'account-rate-limits'].map(TableName =>
+Promise.all(ttlTables.map(TableName =>
   client.send(new DescribeTimeToLiveCommand({TableName}), {abortSignal: AbortSignal.timeout(10000)})
 )).then(all => {
   if (!all.every(({TimeToLiveDescription: d}) =>
@@ -401,9 +410,8 @@ def backup(work, label, action, archive, image, prefix=None, *, update=UPDATE_10
     if action == "snapshot":
         args += ["--writers-stopped"]
     elif action == "restore":
-        expected_prefix = update.restore_prefix()
-        if update.adds_workspace and image != update.base_image:
-            expected_prefix = f"qa095-{update.series}-{update.run}-new-"
+        expected_prefix = (update.frozen_restore_prefix() if update.has_workspace and image != update.base_image
+                           else update.restore_prefix())
         check(prefix == expected_prefix)
         args += ["--prefix", prefix]
     network = ["--network", "none"] if action == "verify" else ["--env-file", RUNTIME]
@@ -421,7 +429,8 @@ def backup(work, label, action, archive, image, prefix=None, *, update=UPDATE_10
             check(run(["docker", "inspect", "--format", fmt, remaining]) == f"{image} {update.run}")
             run(["docker", "rm", "-f", remaining])
     expected_status = {"snapshot": "saved", "verify": "verified", "restore": "restored"}
-    expected_tables = TABLES | {"editor-workspace"} if update.adds_workspace and image != update.base_image else TABLES
+    has_workspace = update.existing_workspace or (update.adds_workspace and image != update.base_image)
+    expected_tables = TABLES | {WORKSPACE_TABLE} if has_workspace else TABLES
     check(report.get("status") == expected_status[action] and report.get("tables") == len(expected_tables))
     counts = report.get("tableCounts")
     check(isinstance(counts, dict) and counts.keys() == expected_tables)
@@ -444,27 +453,30 @@ def ttl_active(item, cutoff_value):
     return value is None or Decimal(value) > cutoff_value
 
 
-def inventory(path, report, *, first_workspace=False):
+def inventory(path, report, *, first_workspace=False, existing_workspace=False):
     archive = read(path)
     check(archive["scope"] == "current" and hex_digest(archive["sourceSha256"]))
     check(archive["sha256"] == report["sha256"])
     timestamp = cutoff(archive)
     tables = {row["name"]: row for row in archive["tables"]}
-    expected_tables = TABLES | {"editor-workspace"} if first_workspace else TABLES
+    expected_tables = TABLES | {WORKSPACE_TABLE} if first_workspace or existing_workspace else TABLES
     check(len(tables) == len(archive["tables"]) and tables.keys() == expected_tables)
     check(report["tableCounts"] == {name: row["count"] for name, row in tables.items()})
     check(all(hex_digest(row["sha256"]) for row in tables.values()))
-    if first_workspace:
+    if first_workspace or existing_workspace:
         check(archive["version"] == 2)
-        workspace = tables.pop("editor-workspace")
+    if first_workspace:
+        workspace = tables.pop(WORKSPACE_TABLE)
         check(workspace["count"] == 0 and workspace["items"] == [])
     ttl = {}
-    for name in TTL_TABLES:
+    ttl_names = (*TTL_TABLES, WORKSPACE_TABLE) if existing_workspace else TTL_TABLES
+    for name in ttl_names:
         row = tables[name]
-        items = {item["id"]["S"]: item for item in row["items"]}
+        keys = ("ownerId", "key") if name == WORKSPACE_TABLE else ("id",)
+        items = {tuple(item[key]["S"] for key in keys): item for item in row["items"]}
         check(len(items) == row["count"] and all(ttl_active(item, timestamp) for item in items.values()))
         ttl[name] = (row["schema"], items)
-    stable = {name: (row["count"], row["sha256"]) for name, row in tables.items() if name not in TTL_TABLES}
+    stable = {name: (row["count"], row["sha256"]) for name, row in tables.items() if name not in ttl}
     return timestamp, archive["sourceSha256"], stable, ttl
 
 
@@ -472,7 +484,8 @@ def verify_unchanged(before, after):
     old_cutoff, old_source, old_stable, old_ttl = before
     new_cutoff, new_source, new_stable, new_ttl = after
     check(old_cutoff <= new_cutoff and old_source == new_source and old_stable == new_stable)
-    for name in TTL_TABLES:
+    check(old_ttl.keys() == new_ttl.keys())
+    for name in old_ttl:
         old_schema, old_items = old_ttl[name]
         new_schema, new_items = new_ttl[name]
         check(old_schema == new_schema)
@@ -676,6 +689,7 @@ def cutover(cleanup, update=UPDATE_100, script=None, baseline_gate=baseline, *, 
     phase = "arguments"
     os.umask(0o077)
     check(os.geteuid() == 0 and len(sys.argv) == 4)
+    check(not (update.adds_workspace and update.existing_workspace))
     script = SCRIPT if script is None else script
     revision, image, run_id = sys.argv[1:]
     check(hex_digest(revision, size=40) and revision != update.base_revision)
@@ -754,7 +768,7 @@ def cutover(cleanup, update=UPDATE_100, script=None, baseline_gate=baseline, *, 
     candidate_ids = set()
     freeze(False)
     oauth_start()
-    ttl_check(update.base_image)
+    ttl_check(update.base_image, workspace=update.existing_workspace)
     check(runtime_fingerprint() == runtime)
     work.mkdir(mode=0o700)
     if update.block_old_writer_after_open:
@@ -793,7 +807,7 @@ def cutover(cleanup, update=UPDATE_100, script=None, baseline_gate=baseline, *, 
         phase = "baseline-isolated-restore"
         prefix = update.restore_prefix()
         check(backup(work, "baseline-restore", "restore", "before.json", update.base_image, prefix, update=update) == before)
-        previous_inventory = inventory(work / "before.json", before)
+        previous_inventory = inventory(work / "before.json", before, existing_workspace=update.existing_workspace)
         stopped()
         if update.adds_workspace:
             phase = "expand-workspace"
@@ -811,22 +825,21 @@ def cutover(cleanup, update=UPDATE_100, script=None, baseline_gate=baseline, *, 
         run(["systemctl", "start", UNIT], timeout=120)
         frozen_id = health(image, revision, "no", update.run, candidate_ids, version=update.version, update=update)
         freeze(True)
-        ttl_check(image)
+        ttl_check(image, workspace=update.existing_workspace)
         phase = "frozen-snapshot"
         frozen = backup(work, "frozen-capture", "snapshot", "frozen.json", image, update=update)
         phase = "frozen-verify"
         check(backup(work, "frozen-verify", "verify", "frozen.json", image, update=update) == frozen)
-        if update.adds_workspace:
-            verify_unchanged(previous_inventory, inventory(work / "frozen.json", frozen, first_workspace=True))
-            new_prefix = f"qa095-{update.series}-{update.run}-new-"
+        verify_unchanged(previous_inventory, inventory(work / "frozen.json", frozen,
+                         first_workspace=update.adds_workspace, existing_workspace=update.existing_workspace))
+        if update.has_workspace:
+            new_prefix = update.frozen_restore_prefix()
             check(backup(work, "frozen-restore", "restore", "frozen.json", image, new_prefix, update=update) == frozen)
             # Exercise compound keys and transactional conditions against the
             # provider used by this release, strictly inside the restored copy.
             run(DOCKER_PROBE + ["--env-file", RUNTIME, "-e", "NODE_OPTIONS=", "--entrypoint", "node",
                 image, "--import", "tsx", "scripts/verify-workspace-storage.ts", new_prefix], timeout=90)
             proof.update(workspaceRestored=True, workspaceRestorePrefix=new_prefix)
-        else:
-            verify_unchanged(previous_inventory, inventory(work / "frozen.json", frozen))
         check(health(image, revision, "no", update.run, candidate_ids, version=update.version, update=update) == frozen_id)
         freeze(True)
         unit(True)
@@ -897,7 +910,8 @@ def cutover(cleanup, update=UPDATE_100, script=None, baseline_gate=baseline, *, 
             run(["systemctl", "daemon-reload"])
             unit()
             check_config(base, update.base_pin, update.base_revision, update.base_image, update.base_run,
-                         boot_command=conditions[-1] if update.inherited_dropins else None)
+                         boot_command=conditions[-1] if update.inherited_dropins else None,
+                         workspace=update.existing_workspace)
             if prop("ActiveState") != "active":
                 run(["systemctl", "start", UNIT], timeout=120)
             health(update.base_image, update.base_revision, "unless-stopped", update.base_run,

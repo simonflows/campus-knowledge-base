@@ -5,15 +5,68 @@
   right: var(--assistant-inline);
 }
 
-.launcher {
+button.launcher {
   position: fixed;
   bottom: var(--assistant-bottom);
   z-index: 40;
-  gap: 0.5rem;
-  border-radius: 999px;
-  box-shadow: 0 4px 12px #14293726;
+  isolation: isolate;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--primary-foreground);
 }
 
+.launcher::before,
+.launcher::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  content: "";
+}
+
+.launcher::before {
+  z-index: -2;
+  inset: -4px;
+  background: conic-gradient(from 25deg, #ab92e5, #91bfc5 25%, transparent 47%, #b29ad3 72%, #ab92e5);
+  filter: blur(5px);
+  opacity: .63;
+}
+
+.launcher::after {
+  z-index: -1;
+  background: var(--primary);
+  transition: background-color 160ms ease;
+}
+
+@media (hover: hover) {
+  .launcher:hover::after {
+    background: color-mix(in srgb, var(--primary) 88%, var(--foreground));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(html:not([data-motion="off"])) .launcher::before {
+    animation: assistantLight 9s linear infinite;
+  }
+}
+
+@keyframes assistantLight {
+  to { transform: rotate(1turn); }
+}
+
+.launcher:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 5px;
+}
+
+@media (forced-colors: active) {
+  button.launcher { border: 1px solid ButtonText; }
+  .launcher::before { display: none; }
+}
 .panel[data-slot="dialog-content"] {
   --assistant-offset: calc(var(--assistant-bottom) + 3.5rem);
   top: auto;
@@ -22,21 +75,23 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  width: 24rem;
+  width: 25.5rem;
   height: min(38rem, calc(100dvh - var(--assistant-offset) - 1rem));
   max-width: calc(100% - 2 * var(--assistant-inline));
   max-height: calc(100dvh - var(--assistant-offset) - 1rem);
   padding: 0;
   overflow: hidden;
-  border-radius: 1rem;
+  border: 1px solid var(--workspace-line);
+  border-radius: var(--workspace-panel-radius);
+  background: var(--workspace-paper);
   translate: none;
   transform-origin: bottom right;
-  box-shadow: 0 10px 32px #10233230;
+  box-shadow: 0 16px 44px rgb(52 31 90 / 16%);
   animation: none;
 }
 
 :global([data-slot="dialog-overlay"]):has(~ .panel) {
-  background-color: rgb(16 35 50 / 18%);
+  background-color: rgb(37 28 57 / 18%);
   backdrop-filter: none;
   animation: none;
 }
@@ -50,6 +105,7 @@
   flex: none;
   padding: 1rem 3.5rem 0.9rem 1rem;
   border-bottom: 1px solid var(--border);
+  background: var(--workspace-gradient);
 }
 
 .header [data-slot="dialog-title"]:focus {
@@ -59,7 +115,7 @@
 .searchMode {
   flex: none;
   padding: 0.75rem 1rem;
-  background: var(--muted);
+  background: var(--card);
   border-bottom: 1px solid var(--border);
 }
 
@@ -73,7 +129,15 @@
 }
 
 .modeControl > :last-child { margin-left: auto; flex: none; }
-.switch { width: 2.75rem; height: 2.75rem; padding: 0; }
+.switch {
+  position: relative; display:grid; place-items:center;
+  width:2.75rem; height:2.75rem; padding:0;
+  background:transparent; color:inherit; border:0; border-radius:999px; cursor:pointer;
+}
+.switch:disabled { cursor:default; opacity:.55; }
+.switch:focus-visible { outline:none; }
+.switch:focus-visible .switchTrack { outline:2px solid var(--ring); outline-offset:3px; }
+@media(hover:hover) { .switch:enabled:hover .switchTrack { box-shadow:0 0 0 3px var(--workspace-lavender); } }
 .switchTrack { display: flex; align-items: center; width: 2.25rem; height: 1.25rem; padding: 0.1875rem; border-radius: 999px; background: var(--border); transition: background-color 150ms ease; }
 .switchTrack > span { width: 0.875rem; height: 0.875rem; border-radius: 50%; background: var(--foreground); transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1); }
 .switch[aria-checked="true"] .switchTrack { background: var(--primary); }
@@ -85,15 +149,15 @@
   line-height: 1.45;
 }
 
-.send {
+.composerRow .send {
   flex: none;
-  width: 3.25rem;
-  height: 3.25rem;
-  border-radius: 0.85rem;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: .75rem;
+  box-shadow: none;
   transition: background-color 150ms ease, box-shadow 150ms ease;
 }
 
-.send:not(:disabled) { box-shadow: 0 3px 8px #14293724; }
 .send svg { transition: transform var(--m-press) var(--m-ease); }
 .send:not(:disabled):active svg { transform: scale(0.94); }
 
@@ -109,7 +173,7 @@
 .warningActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
 
 @media (hover: hover) and (pointer: fine) {
-  .send:not(:disabled):hover:not(:active) svg { transform: translate(2px, -2px); }
+  .send:not(:disabled):hover:not(:active) svg { transform: translateY(-2px); }
   .externalLink:hover { background: var(--muted); }
 }
 
@@ -154,11 +218,14 @@
 }
 
 .examples .example {
-  justify-content: flex-start;
   min-height: 2.75rem;
   height: auto;
   padding: 0.45rem 0.65rem;
-  background: var(--muted);
+  justify-content: space-between;
+  gap: .75rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: .8rem;
   text-align: start;
   white-space: normal;
   line-height: 1.35;
@@ -172,20 +239,40 @@
 .form {
   flex: none;
   border-top: 1px solid var(--border);
+  background: var(--card);
   padding: 0.75rem 1rem;
 }
 
-.input {
-  min-height: 3.25rem;
+.composerRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .5rem;
+  border: 1px solid var(--input);
+  border-radius: 1.125rem;
+  background: var(--card);
+  padding: .375rem;
+}
+.composerRow:has(textarea:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.composerRow .input[data-slot="textarea"] {
+  display: block;
+  min-height: 2.75rem;
+  max-height: 8rem;
+  field-sizing: content;
+  padding: .6875rem .25rem .6875rem .625rem;
+  line-height: 1.4;
+  border: 0;
+  border-radius: .75rem;
   resize: none;
+  box-shadow: none;
+  background: transparent;
 }
 
-.input:focus-visible {
-  border-color: var(--ring);
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
-  box-shadow: none;
-}
+
+.composerRow .input[data-slot="textarea"]:focus-visible { outline:0; box-shadow:none; }
 
 @media (min-width: 48rem) {
   .launcher,
@@ -196,15 +283,6 @@
 }
 
 @media (max-width: 30rem) {
-  .launcher {
-    width: 2.75rem;
-    padding-inline: 0;
-  }
-
-  .launcherLabel {
-    display: none;
-  }
-
   .panel[data-slot="dialog-content"] {
     --assistant-offset: var(--assistant-bottom);
   }

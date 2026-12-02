@@ -97,12 +97,12 @@ export async function initializeDemoDatabase(endpoint) {
   }
 }
 
-export async function runFullDemo(root, nextBin, url, onLaunch) {
+export async function runFullDemo(root, nextBin, url, onLaunch, reviewDataDirectory) {
   if (process.platform !== "win32" || !process.env.LOCALAPPDATA) {
     throw new Error("Этот пункт предназначен для Windows.");
   }
   const tools = path.join(process.env.LOCALAPPDATA, "CampusKnowledgeDemoTools");
-  const data = path.join(process.env.LOCALAPPDATA, "CampusKnowledgeDemoData");
+  const data = reviewDataDirectory ?? path.join(process.env.LOCALAPPDATA, "CampusKnowledgeDemoData");
   const database = await startDemoDatabase(root, tools, data);
   try {
     await initializeDemoDatabase(database.endpoint);

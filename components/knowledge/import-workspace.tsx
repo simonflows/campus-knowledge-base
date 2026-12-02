@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { FileText, Upload } from "lucide-react";
+import { WorkspaceMasthead } from "@/components/workspace-masthead";
 import {
   Card,
   CardContent,
@@ -127,22 +128,20 @@ export function ImportWorkspace({
         )
       : 0;
   return (
-    <main className="atlas-wrap mx-auto grid w-full max-w-5xl gap-6 py-8 sm:py-12">
-      <header className="grid gap-3">
+    <div className="atlas-wrap mx-auto grid w-full max-w-5xl gap-6 py-8 sm:py-12">
+      <WorkspaceMasthead
+        id="knowledge-import-title"
+        title="Импорт из файла"
+        icon={Upload}
+        description="Извлеките выдержки, проверьте тип и папку, сохраните личного кандидата."
+      >
         <Link
           href="/knowledge"
           className="w-fit text-sm text-muted-foreground underline underline-offset-4"
         >
-          База знаний
+          Справочник
         </Link>
-        <h1 className="font-heading text-3xl font-semibold sm:text-4xl">
-          Импорт из файла
-        </h1>
-        <p className="max-w-2xl text-muted-foreground">
-          Извлеките выдержки, проверьте тип и папку, сохраните личного
-          кандидата.
-        </p>
-      </header>
+      </WorkspaceMasthead>
       {missingDraft && (
         <p role="alert">
           Личный кандидат недоступен. Вы можете загрузить новый файл.
@@ -374,6 +373,6 @@ export function ImportWorkspace({
             />
           );
         })}
-    </main>
+    </div>
   );
 }

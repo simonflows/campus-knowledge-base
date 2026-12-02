@@ -10,16 +10,16 @@ export function AtlasCover({
 }) {
   return (
     <section
-      className="atlas-hero atlas-hero--topography hero"
+      className="atlas-hero canon-home-hero"
       aria-labelledby="campus-title"
     >
-      <UralTopography />
-      <div className="wrap atlas-wrap">
-        <div className="atlas-hero-main">{children}</div>
-        <nav className="atlas-scene" aria-label="Материалы и сервисы кампуса">
-          {links}
+      <div className="wrap atlas-wrap canon-home-stage">
+        <div className="canon-home-intro">{children}</div>
+        <nav className="canon-home-shortcuts" aria-label="Разделы справочника">
+          <ul role="list">{links}</ul>
         </nav>
       </div>
+      <UralTopography />
     </section>
   );
 }

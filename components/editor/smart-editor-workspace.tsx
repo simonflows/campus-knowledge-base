@@ -1,9 +1,7 @@
 "use client";
-import {
-  MastheadCount,
-  WorkspaceMasthead,
-} from "@/components/workspace-masthead";
+import { WorkspaceMasthead } from "@/components/workspace-masthead";
 import { useWorkspaceMode, useWorkspaceRequest } from "@/components/demo/workspace-transport";
+import { useWorkspaceViewMotion } from "@/components/motion/use-workspace-view-motion";
 import { AppLink, useWorkspaceNavigation } from "@/components/navigation/workspace-navigation";
 import {
   useCallback,
@@ -59,7 +57,9 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { EditorialLibrary } from "./editorial-library";
+import { EditorDiscardDialog } from "./editor-discard-dialog";
 import { EditorialReadinessPanel } from "./editorial-readiness-panel";
+import { useEditorLeaveGuard } from "./use-editor-leave-guard";
 import styles from "./editor-workflow.module.css";
 import "@/app/campus-workspaces.css";
 import { universities } from "@/lib/data";
@@ -328,6 +328,8 @@ function EditorSession({
     initialArticleId || !currentUser || currentUser.role === "guest" ? "library" : initialSurface ?? "write"
   );
   const [mobileDrafts, setMobileDrafts] = useState(false);
+  const surfaceView = useRef<HTMLDivElement>(null);
+  useWorkspaceViewMotion(surfaceView, surface);
   const draftHeading = useRef<HTMLHeadingElement>(null);
   const historyHeading = useRef<HTMLHeadingElement>(null);
   const checkResult = useRef<HTMLHeadingElement>(null);
@@ -403,6 +405,7 @@ function EditorSession({
   const pendingSave = useRef<Promise<EditorialDocument | null> | null>(null);
   const active = useRef(true);
   const [ended, setEnded] = useState(false);
+  const [leaving, setLeaving] = useState<{ run: () => void }>();
   const contentRef = useRef(content);
   const docRef = useRef(doc);
   const baselineRef = useRef(baseline);
@@ -1134,6 +1137,7 @@ function EditorSession({
     }
   };
   const canWork = !ended && currentUser && currentUser.role !== "guest";
+  useEditorLeaveGuard(Boolean(canWork && dirty && !demo), (run) => setLeaving({ run }));
   const canUseApproval = canUseStaffWorkflow(currentUser);
   const groups = Array.from(new Set(documents.map((d) => d.originalId)));
   const nav = [
@@ -1233,7 +1237,8 @@ function EditorSession({
     : { nativeButton: false, render: <a href={downloadHref} download /> };
 
   return (
-    <div className="atlas-wrap campus-workspace desk-editor" aria-busy={pendingAction !== null}>
+    <div className="atlas-wrap campus-workspace desk-editor">
+      <EditorDiscardDialog pending={ended ? undefined : leaving} onClose={() => setLeaving(undefined)} />
       <Dialog
         open={!!draftToDelete}
         onOpenChange={(open) => { if (!open && !operationBusy) setDraftToDelete(null); }}
@@ -1263,12 +1268,18 @@ function EditorSession({
         description={currentUser?.role === "author"
           ? "Готовьте личные черновики по официальным данным и проверяйте факты."
           : "Готовьте статьи по официальным данным, проверяйте факты и согласовывайте редакции."}
+        metrics={[
+          {
+            count: cardsCount,
+            singular: "карточка в справочнике",
+            few: "карточки в справочнике",
+            label: "карточек в справочнике",
+          },
+        ]}
       >
-        <MastheadCount count={cardsCount} label="карточек в справочнике">
-          <AppLink href="/knowledge" className="desk-text-link">
-            База знаний <ArrowRight size={15} aria-hidden="true" />
-          </AppLink>
-        </MastheadCount>
+        <AppLink href="/knowledge">
+          Справочник <ArrowRight size={15} aria-hidden="true" />
+        </AppLink>
       </WorkspaceMasthead>
       {showWorkspaceLink && <AppLink href="/editor" className="desk-text-link mb-4">
         К выбору задачи <ArrowRight size={16} aria-hidden="true" />
@@ -1278,7 +1289,7 @@ function EditorSession({
           <Compass size={16} aria-hidden="true" /> Где рассказать
         </AppLink>
       )}
-      {linkOpening && <AiActivity label="Открываем запись" className="mb-3" />}
+      <AiActivity label={linkOpening ? "Открываем запись" : null} className="mb-3" />
       {linkError && (
         <Alert className="mb-4">
           <AlertTitle>Ссылка не открыта</AlertTitle>
@@ -1427,7 +1438,7 @@ function EditorSession({
               )}
             </div>
           </aside>
-          <div className="min-w-0" hidden={surface !== "write"}>
+          <div ref={surface === "write" ? surfaceView : null} className="min-w-0" hidden={surface !== "write"}>
             {recoveries.length ? (
               <Alert className="mb-4">
                 <AlertTitle>На устройстве есть неотправленный текст</AlertTitle>
@@ -1525,7 +1536,7 @@ function EditorSession({
                     <p>{guidance.text}</p>
                     {returnComment && <p className={styles.returnComment}><strong>Замечание согласующего.</strong> {returnComment}</p>}
                   </div>
-                  <Button size="sm" variant="outline" disabled={busy} onClick={followNextAction}>
+                  <Button size="sm" disabled={busy} onClick={followNextAction}>
                     {guidance.label} <ArrowRight data-icon="inline-end" aria-hidden="true" />
                   </Button>
                 </div>
@@ -1633,27 +1644,30 @@ function EditorSession({
                         <Button type="button" variant="outline" size="sm" disabled={!editable || busy}
                           onClick={() => setSurface("library")}>Выбрать блок из библиотеки</Button>
                       )}
-                      <div className="desk-generation-meta">
-                        {(
-                          [
-                            ["audience", "Аудитория (необязательно)"],
-                            ["outlet", "Канал / площадка (необязательно)"],
-                            ["length", "Объём (необязательно)"],
-                          ] as const
-                        ).map(([key, label]) => (
-                          <Field key={key}>
-                            <FieldLabel htmlFor={`editor-${key}`}>
-                              {label}
-                            </FieldLabel>
-                            <Input
-                              id={`editor-${key}`}
-                              disabled={!editable || busy}
-                              value={content[key]}
-                              onChange={(e) => change(key, e.target.value)}
-                            />
-                          </Field>
-                        ))}
-                      </div>
+                      <details className={`desk-disclosure ${styles.generationOptions}`}>
+                        <summary>
+                          Параметры материала <ChevronDown size={17} className="desk-chevron" />
+                        </summary>
+                        <div className="desk-generation-meta">
+                          {(
+                            [
+                              ["audience", "Аудитория"],
+                              ["outlet", "Канал / площадка"],
+                              ["length", "Объём"],
+                            ] as const
+                          ).map(([key, label]) => (
+                            <Field key={key}>
+                              <FieldLabel htmlFor={`editor-${key}`}>{label}</FieldLabel>
+                              <Input
+                                id={`editor-${key}`}
+                                disabled={!editable || busy}
+                                value={content[key]}
+                                onChange={(e) => change(key, e.target.value)}
+                              />
+                            </Field>
+                          ))}
+                        </div>
+                      </details>
 
                       <div className="flex flex-wrap items-center gap-2">
                         <Select
@@ -1693,9 +1707,7 @@ function EditorSession({
                           {pendingAction === "generate" ? "Готовим текст…" : "Подготовить текст"}
                         </Button>
                       </div>
-                      {pendingAction === "generate" && (
-                        <AiActivity label="Готовим текст по утверждённым источникам" />
-                      )}
+                      <AiActivity label={pendingAction === "generate" ? "Готовим текст по утверждённым источникам" : null} />
                       {provider !== "canonical" && (
                         <p className="desk-footnote">
                           {demo ? "Учебный текст собирается в браузере, без отправки запроса во внешнюю нейросеть." : "Тема запроса и данные утверждённых источников передаются в Yandex AI Studio."}
@@ -2006,9 +2018,7 @@ function EditorSession({
                       <BadgeCheck data-icon="inline-start" aria-hidden="true" />
                       {pendingAction === "check" ? "Проверяем факты…" : "Проверить факты"}
                     </Button>
-                    {pendingAction === "check" && (
-                      <AiActivity label="Сверяем черновик с утверждёнными данными" />
-                    )}
+                    <AiActivity label={pendingAction === "check" ? "Сверяем черновик с утверждёнными данными" : null} />
                   </div>
                   {canUseApproval && <div className="desk-inspector-section">
                     <h3 id="editor-approval" tabIndex={-1} className={styles.jumpTarget}>
@@ -2111,11 +2121,11 @@ function EditorSession({
                               onClick={() => void requestEditorialAssist("variant")}>
                               <Sparkles data-icon="inline-start" /> Подготовить вариант с ИИ
                             </Button>
-                            {editorAssistStage && (
-                              <AiActivity label={editorAssistStage === "save"
+                            <AiActivity label={!editorAssistStage
+                                ? null
+                                : editorAssistStage === "save"
                                 ? "Сохраняем текущую редакцию"
                                 : demo ? "Подбираем формулировку по данным демо" : "Готовим предложение с ИИ"} />
-                            )}
                             {editorAssistIssue && <p role="status" className="text-sm">{editorAssistIssue}</p>}
                             {editorAssistPreview && (
                               <Alert className="workspace-result">
@@ -2176,6 +2186,7 @@ function EditorSession({
             </section>
           </div>
           <section
+            ref={surface === "history" ? surfaceView : null}
             className="desk-panel desk-history"
             hidden={surface !== "history"}
           >
@@ -2326,7 +2337,7 @@ function EditorSession({
           </section>
         </div>
       ) : null}
-      <div hidden={surface !== "library"}>
+      <div ref={surface === "library" ? surfaceView : null} hidden={surface !== "library"}>
         <EditorialLibrary
           articles={articles}
           focusedArticleId={focusedArticleId}

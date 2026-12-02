@@ -10,7 +10,7 @@ import {
   AppLink as Link,
   useWorkspacePathname,
 } from "@/components/navigation/workspace-navigation";
-import { ArrowUpRight, Globe2, MessageCircle, Send, ShieldAlert } from "lucide-react";
+import { ArrowUpRight, ArrowUp, ChevronRight, Globe2, MessageSquareText, ShieldAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -84,6 +84,7 @@ function AssistantSession({ staff }: { staff: boolean }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [validation, setValidation] = useState("");
   const [exampleHelp, setExampleHelp] = useState("");
+  const webSwitchId = useId();
   const [webSearch, setWebSearch] = useState(false);
   const [webConsent, setWebConsent] = useState(false);
   const [warningOpen, setWarningOpen] = useState(false);
@@ -95,7 +96,8 @@ function AssistantSession({ staff }: { staff: boolean }) {
   const title = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
-  const sending = turns.some((turn) => !turn.answer && !turn.issue);
+  const pendingTurn = turns.find((turn) => !turn.answer && !turn.issue);
+  const sending = pendingTurn !== undefined;
 
   useEffect(() => () => active.current?.controller.abort(), []);
   useEffect(() => {
@@ -226,19 +228,19 @@ function AssistantSession({ staff }: { staff: boolean }) {
           <Button
             ref={trigger}
             type="button"
-            className={styles.launcher}
+            className={`canon-workspace-popover ${styles.launcher}`}
             aria-label="Открыть помощник Канона"
+            title="Помощник Канона"
           />
         }
       >
-        <MessageCircle data-icon="inline-start" aria-hidden="true" />
-        <span className={styles.launcherLabel}>Помощник</span>
+        <MessageSquareText className="size-5" aria-hidden="true" />
       </DialogTrigger>
       <DialogContent
         initialFocus={title}
         finalFocus={trigger}
         inert={!open}
-        className={styles.panel}
+        className={`canon-workspace-popover ${styles.panel}`}
       >
         <DialogHeader className={styles.header}>
           <DialogTitle ref={title} tabIndex={-1}>
@@ -253,20 +255,19 @@ function AssistantSession({ staff }: { staff: boolean }) {
           </DialogDescription>
         </DialogHeader>
         <div className={styles.searchMode}>
-          <label className={styles.modeControl}>
+          <div className={styles.modeControl}>
             <Globe2 size={16} aria-hidden="true" />
-            <span>Поиск в интернете</span>
-            <Button type="button" variant="ghost" role="switch" aria-checked={webSearch} className={styles.switch} onClick={() => changeSearchMode(!webSearch)} disabled={!staff || demo || sending} aria-label="Поиск в интернете">
+            <label htmlFor={webSwitchId}>Поиск в интернете</label>
+            <button id={webSwitchId} type="button" role="switch" aria-checked={webSearch} className={styles.switch} onClick={() => changeSearchMode(!webSearch)} disabled={!staff || demo || sending} aria-label="Поиск в интернете">
               <span className={styles.switchTrack} aria-hidden="true"><span /></span>
-            </Button>
-          </label>
+            </button>
+          </div>
           <p>{demo ? "В учебном демо поиск работает по карточкам." : !staff ? "Войдите, чтобы искать в интернете с ИИ." : webSearch ? "Внешние сведения · перепроверьте по базе Канона" : "Ответы по утверждённым карточкам Канона"}</p>
         </div>
         <div
           ref={transcript}
           tabIndex={turns.length ? 0 : undefined}
           aria-label="Переписка с помощником"
-          aria-busy={sending}
           className={styles.transcript}
         >
           <section
@@ -282,7 +283,7 @@ function AssistantSession({ staff }: { staff: boolean }) {
                 className={styles.example}
                 onClick={() => chooseExample(question)}
               >
-                {question}
+                <span>{question}</span><ChevronRight size={14} aria-hidden="true" />
               </Button>
             ))}
           </section>
@@ -292,9 +293,6 @@ function AssistantSession({ staff }: { staff: boolean }) {
                 {turn.message}
               </p>
               <div className="space-y-2" aria-live="polite">
-                {!turn.answer && !turn.issue && (
-                  <AiActivity label={turn.mode === "web" ? "Ищу в интернете" : "Сверяю утверждённые карточки"} detail={turn.mode === "web" ? "Собираю ответ и ссылки на внешние источники" : "Подбираю факты и версии источников"} />
-                )}
                 {turn.issue && (
                   <p className={`${styles.arrival} text-muted-foreground`}>
                     {turn.issue}
@@ -325,20 +323,35 @@ function AssistantSession({ staff }: { staff: boolean }) {
               )}
             </article>
           ))}
+          <AiActivity
+            label={
+              !pendingTurn
+                ? null
+                : pendingTurn.mode === "web"
+                  ? "Ищу в интернете"
+                  : "Сверяю утверждённые карточки"
+            }
+            detail={
+              pendingTurn?.mode === "web"
+                ? "Собираю ответ и ссылки на внешние источники"
+                : "Подбираю факты и версии источников"
+            }
+          />
         </div>
         <form
           className={styles.form}
+          aria-busy={sending}
           onSubmit={(event) => {
             event.preventDefault();
             void ask(input);
           }}
         >
-          <div className="flex items-end gap-2">
+          <div className={styles.composerRow}>
             <label className="min-w-0 flex-1">
               <span className="sr-only">Вопрос помощнику Канона</span>
               <Textarea
                 ref={composer}
-                rows={2}
+                rows={1}
                 maxLength={MAX_MESSAGE_LENGTH}
                 className={styles.input}
                 value={input}
@@ -368,7 +381,7 @@ function AssistantSession({ staff }: { staff: boolean }) {
               aria-label="Отправить вопрос"
               disabled={sending || !input.trim()}
             >
-              <Send aria-hidden="true" />
+              <ArrowUp aria-hidden="true" />
             </Button>
           </div>
           {validation && (

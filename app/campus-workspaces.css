@@ -917,6 +917,17 @@ html[data-motion="off"] .desk-nav button::after {
   .desk-inbox[data-mobile-open="true"] .desk-mail-list {
     display: none;
   }
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-motion="off"]) .desk-inbox[data-mobile-open="false"] .desk-mail-list {
+      transition: opacity var(--m-in) var(--m-ease);
+    }
+
+    @starting-style {
+      html:not([data-motion="off"]) .desk-inbox[data-mobile-open="false"] .desk-mail-list {
+        opacity: 0.76;
+      }
+    }
+  }
   .desk-mail-list .desk-threads {
     max-height: none;
   }

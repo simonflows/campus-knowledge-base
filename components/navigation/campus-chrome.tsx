@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { ArrowUpRight } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import { ReleaseNotes } from "@/components/navigation/release-notes";
+import { AppearanceSettings } from "@/components/navigation/appearance-settings";
 import { CampusBrand } from "@/components/navigation/campus-brand";
 import { CampusHeader } from "@/components/navigation/campus-header";
 import { HeaderNav } from "@/components/navigation/header-nav";
@@ -15,7 +16,7 @@ import { universities } from "@/lib/data";
 import { campusServices } from "@/lib/campus-services";
 import { cn } from "@/lib/utils";
 
-export const appName = "Справочник кампуса «Южный Урал»";
+export const appName = "Канон — справочник кампуса «Южный Урал»";
 
 export function CampusChrome({
   staff,
@@ -37,49 +38,58 @@ export function CampusChrome({
   demo?: boolean;
 }) {
   const sections = campusServices(demo ? false : undefined, staff, author);
+  const localPreview =
+    process.env.NODE_ENV !== "production" &&
+    (demo ||
+      process.env.CAMPUS_FULL_LOCAL_DEMO === "true" ||
+      process.env.CAMPUS_LOCAL_DEMO === "true");
+  const documentationUrl = localPreview
+    ? "http://127.0.0.1:4175/canon-guide/"
+    : "https://simonflows.github.io/canon-guide/";
   return (
     <>
       <AppLink className="skip atlas-skip" href="#main-content">
         Перейти к содержимому
       </AppLink>
-      <CampusHeader className={cn("nav atlas-header", demo && "atlas-header--demo")}>
-        <div className="wrap atlas-wrap atlas-header-row">
+      <CampusHeader className={cn("atlas-header campus-header", demo && "atlas-header--demo")}>
+        <div className="wrap atlas-wrap campus-header-row">
           <AppLink
-            className="brand"
+            className="campus-header-brand"
             href="/"
             aria-label={`${appName}, главная`}
           >
             <CampusBrand />
           </AppLink>
           <HeaderNav incomingCount={status.incomingRequests} staff={staff} author={author} />
-          <div className="atlas-controls">
-            <SystemStatusBar
-              showIntegrationStatus={showIntegrationStatus}
-              initialStatus={status}
-              staff={staff}
-              author={author}
-            />
+          <div className="campus-header-controls">
+            <div className="campus-header-tools">
+              <SystemStatusBar
+                showIntegrationStatus={showIntegrationStatus}
+                initialStatus={status}
+                staff={staff}
+                author={author}
+              />
+            </div>
             {account}
           </div>
         </div>
       </CampusHeader>
       {banner}
       <PageContent>{children}</PageContent>
-      <footer className="atlas-footer closing">
+      <footer className="atlas-footer campus-footer">
         <div className="wrap atlas-wrap">
-          <div className="atlas-footer-grid">
-            <div>
-              <AppLink href="/">
+          <div className="campus-footer-grid">
+            <section className="campus-footer-brand" aria-label="О кампусе">
+              <AppLink href="/" aria-label={`${appName}, главная`}>
                 <CampusBrand />
               </AppLink>
               <p>
                 Межуниверситетский кампус мирового уровня «Южный Урал»
-                <br />
-                Челябинская область
               </p>
-            </div>
-            <div>
-              <h2>Разделы справочника</h2>
+              <p>Челябинская область</p>
+            </section>
+            <nav className="campus-footer-links" aria-labelledby="footer-sections">
+              <h2 id="footer-sections">Разделы сайта</h2>
               <ul>
                 {sections.map(({ href, title }) => (
                   <li key={href}>
@@ -87,9 +97,12 @@ export function CampusChrome({
                   </li>
                 ))}
               </ul>
-            </div>
-            <div>
-              <h2>Университеты-резиденты</h2>
+            </nav>
+            <nav
+              className="campus-footer-links campus-footer-universities"
+              aria-labelledby="footer-universities"
+            >
+              <h2 id="footer-universities">Университеты-резиденты</h2>
               <ul>
                 {universities.map((u) => (
                   <li key={u.id}>
@@ -97,21 +110,24 @@ export function CampusChrome({
                       href={`/knowledge?folder=${encodeURIComponent(`01_universities/${u.id}`)}`}
                     >
                       {u.shortName}
-                      <ArrowUpRight size={12} aria-hidden="true" />
                     </AppLink>
                   </li>
                 ))}
               </ul>
-            </div>
+            </nav>
           </div>
-          <div className="atlas-copyright">
+          <div className="campus-footer-meta">
             <span>
               © {new Date().getFullYear()} {appName}
             </span>
-            <span className="inline-flex items-center gap-2">
+            <div className="campus-footer-tools">
+              <a className="campus-footer-documentation" href={documentationUrl}>
+                <BookOpen size={14} aria-hidden="true" />
+                Документация
+              </a>
+              <AppearanceSettings />
               <ReleaseNotes />
-              <span>· г. Челябинск</span>
-            </span>
+            </div>
           </div>
         </div>
       </footer>

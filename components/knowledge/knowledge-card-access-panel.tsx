@@ -2,16 +2,15 @@
 
 import { useWorkspaceRequest } from "@/components/demo/workspace-transport";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import {
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Edit3,
   Handshake,
   LockKeyhole,
-  MessageSquarePlus,
-  ShieldCheck,
   UserCheck,
   XCircle,
 } from "lucide-react";
@@ -19,13 +18,10 @@ import {
   AppLink as Link,
   useWorkspaceNavigation,
 } from "@/components/navigation/workspace-navigation";
-import { z } from "zod";
-import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   canConfirmJointParticipation,
   canConfirmStakeholderApproval,
@@ -37,7 +33,6 @@ import {
   type SessionUser,
 } from "@/lib/auth";
 import {
-  cardStatusLabels,
   getCardStatus,
   getParticipantApprovals,
   getPendingEditRequests,
@@ -49,7 +44,7 @@ import {
   type KnowledgeCard,
 } from "@/lib/knowledge";
 import type { ModerationActionInput } from "@/lib/validation/access";
-import { cn } from "@/lib/utils";
+import { KnowledgeCardEditRequestForm } from "./knowledge-card-access-panel-request";
 import {
   IndicatorApprovalControls,
   unconfirmedIndicatorSlots,
@@ -82,14 +77,9 @@ export function KnowledgeCardAccessPanel({
 }: KnowledgeCardAccessPanelProps) {
   const workspaceRequest = useWorkspaceRequest();
   const { searchParams: params } = useWorkspaceNavigation();
+  const historyTitleId = useId();
   const context =
     params.get("action") === "request" && params.get("card") === card.id;
-  const [message, setMessage] = useState(() =>
-    context
-      ? `Оспариваю результат проверки: ${params.get("finding") ?? ""}\nФрагмент: «${params.get("quote") ?? ""}»\nОбоснование: `
-      : ""
-  );
-  const [evidenceUrl, setEvidenceUrl] = useState("");
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const status = getCardStatus(card);
@@ -111,33 +101,19 @@ export function KnowledgeCardAccessPanel({
   const awaitingApprovals =
     !stakeholderConfirmed || !isJointFullyApproved(card);
   const awaitingIndicator = unconfirmedIndicatorSlots(card).length > 0;
-  const approvals = getParticipantApprovals(card);
+  const approvals = new Set(getParticipantApprovals(card));
+  if (status === "approved") {
+    for (const id of Object.keys(card.participantApprovalRecords ?? {}))
+      approvals.add(id);
+  }
+  const hasRecordedApprovals = requiredUniversityIds.some((id) =>
+    approvals.has(id)
+  );
   const openRequests = getPendingEditRequests(card);
   const editRequests = card.editRequests ?? [];
 
-  const handleSendRequest = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (busyAction !== null) return;
-    const parsed = z
-      .object({
-        message: z.string().trim().min(10).max(1600),
-        evidenceUrl: z.union([
-          z.literal(""),
-          z
-            .url()
-            .refine(
-              (value) => value.startsWith("https://"),
-              "Нужна HTTPS-ссылка"
-            ),
-        ]),
-      })
-      .safeParse({ message, evidenceUrl });
-    if (!parsed.success) {
-      toast.error(
-        parsed.error.issues[0]?.message ?? "Проверьте запрос и ссылку"
-      );
-      return;
-    }
+  const handleSendRequest = async (message: string) => {
+    if (busyAction !== null) return false;
     setBusyAction("request");
 
     try {
@@ -146,9 +122,7 @@ export function KnowledgeCardAccessPanel({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            message: `${parsed.data.message}${parsed.data.evidenceUrl ? `\nИсточник: ${parsed.data.evidenceUrl}` : ""}`,
-          }),
+          body: JSON.stringify({ message }),
         }
       );
       const data = (await response.json().catch(() => null)) as
@@ -162,23 +136,24 @@ export function KnowledgeCardAccessPanel({
             ? data.error
             : "Не удалось отправить запрос на правку"
         );
-        return;
+        return false;
       }
 
       if (!data || "error" in data) {
         toast.error("Сервер вернул некорректный ответ");
-        return;
+        return false;
       }
 
       onCardUpdated(data as KnowledgeCard);
-      setMessage("");
       toast.success(
         response.headers.get("X-Canon-Edit-Request-Recipient") === "coordinator"
           ? "Запрос на правку отправлен координатору"
           : "Запрос на правку отправлен владельцу карточки"
       );
+      return true;
     } catch {
       toast.error("Ошибка сети при отправке запроса");
+      return false;
     } finally {
       setBusyAction(null);
     }
@@ -292,166 +267,156 @@ export function KnowledgeCardAccessPanel({
     }
   };
 
-  return (
-    <div className="space-y-4 rounded-2xl border bg-card p-4 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge
-              variant="outline"
-              className={cn(
-                status === "approved" && "border-emerald-200 text-emerald-700",
-                status === "pending" && "border-amber-300 text-amber-800",
-                status === "rejected" &&
-                  "border-destructive/30 text-destructive"
-              )}
-            >
-              {cardStatusLabels[status]}
-            </Badge>
-            <span className="break-words text-xs text-muted-foreground">
-              {currentUser
-                ? `${currentUser.name} · ${roleShortLabels[currentUser.role]}`
-                : "Гость без входа"}
-            </span>
-          </div>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {currentUser?.role === "admin"
-              ? "Администратор базы: можно редактировать любую карточку, модерировать черновики и общие параметры кампуса."
-              : canEdit
-                ? "У вас есть доступ к редактированию этой карточки."
-                : canRequest
-                  ? "Предложите правку владельцу карточки или координатору."
-                  : "Карточка доступна для просмотра."}
-          </p>
-        </div>
+  const initialRequestMessage = context
+    ? `Оспариваю результат проверки: ${params.get("finding") ?? ""}\nФрагмент: «${params.get("quote") ?? ""}»\nОбоснование: `
+    : undefined;
+  const showRequestForm = canRequest && dbAvailable;
+  const canAct = canEdit || canRequest || canConfirm || canConfirmStakeholder;
+  const actionsDisabled = !dbAvailable || busyAction !== null;
+  const actionClass =
+    "h-auto min-h-10 max-w-full gap-2 whitespace-normal text-start";
+  const universityStatuses = (
+    <div className="flex flex-wrap gap-2">
+      {requiredUniversityIds.map((universityId) => {
+        const confirmed = approvals.has(universityId);
+        const label = confirmed
+          ? "подтвердил"
+          : status === "approved"
+            ? "нет записи"
+            : "ожидает";
+        return (
+          <Badge
+            key={universityId}
+            variant={confirmed ? "secondary" : "outline"}
+            className="h-auto min-h-5 max-w-full gap-1.5 whitespace-normal"
+          >
+            {confirmed ? (
+              <Check aria-hidden="true" />
+            ) : status === "approved" ? null : (
+              <Clock aria-hidden="true" />
+            )}
+            {`${getUniversityName(universityId)} · ${label}`}
+          </Badge>
+        );
+      })}
+    </div>
+  );
 
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+  return (
+    <section
+      aria-label="Действия с карточкой"
+      className="space-y-4 border-y border-border py-3"
+    >
+      {showRequestForm ? (
+        <KnowledgeCardEditRequestForm
+          key={JSON.stringify([card.id, initialRequestMessage])}
+          initialMessage={initialRequestMessage}
+          busy={busyAction !== null}
+          isSending={busyAction === "request"}
+          onSend={handleSendRequest}
+        />
+      ) : (
+        <div
+          id={context ? "edit-request" : undefined}
+          className="flex flex-wrap items-center gap-x-4 gap-y-2 empty:hidden"
+        >
+          {!currentUser ? (
+            <>
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <LockKeyhole className="size-4 shrink-0" aria-hidden="true" />
+                {context
+                  ? "Войдите под аккаунтом сотрудника, чтобы отправлять запросы на правку."
+                  : "Карточка доступна для просмотра."}
+              </p>
+              <Link
+                href="/login?next=/knowledge"
+                className="rounded-sm text-sm font-medium text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Войти в справочник
+              </Link>
+            </>
+          ) : !dbAvailable && (canAct || context) ? (
+            <p className="text-sm text-muted-foreground" role="status">
+              Нет подключения к базе. Действия с карточкой временно недоступны.
+            </p>
+          ) : context && !canEdit ? (
+            <p className="text-sm text-muted-foreground" role="status">
+              Для этой карточки запрос на правку недоступен вашей роли.
+            </p>
+          ) : !canAct ? (
+            <p className="text-sm text-muted-foreground">
+              Карточка доступна для просмотра.
+            </p>
+          ) : context && canEdit ? (
+            <p className="text-sm text-muted-foreground">
+              Вы можете внести правку напрямую.
+            </p>
+          ) : null}
           {canEdit ? (
             <Button
               type="button"
-              className="h-10 flex-1 sm:h-8 sm:flex-none"
+              size="sm"
+              variant={canApprove ? "outline" : "default"}
+              className={actionClass}
+              data-card-edit-trigger={card.id}
               onClick={onEdit}
-              disabled={!dbAvailable}
+              disabled={actionsDisabled}
             >
-              <Edit3 className="h-4 w-4" />
+              <Edit3 className="size-4" aria-hidden="true" />
               Редактировать карточку
             </Button>
           ) : null}
-          {canApprove ? (
-            <>
-              <Button
-                type="button"
-                className="h-10 flex-1 sm:h-8 sm:flex-none"
-                onClick={() => handleModeration("approve")}
-                disabled={
-                  !dbAvailable ||
-                  busyAction !== null ||
-                  awaitingApprovals ||
-                  awaitingIndicator
-                }
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                {busyAction === "approve" ? "Одобряем..." : "Одобрить"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-10 flex-1 sm:h-8 sm:flex-none"
-                onClick={() => handleModeration("reject")}
-                disabled={!dbAvailable || busyAction !== null}
-              >
-                <XCircle className="h-4 w-4" />
-                Отклонить
-              </Button>
-            </>
-          ) : null}
         </div>
-      </div>
+      )}
 
-      {canApprove ? (
-        <IndicatorApprovalControls
-          card={card}
-          disabled={!dbAvailable || busyAction !== null}
-          onConfirm={(action) => void handleModeration(action)}
-        />
-      ) : null}
-
-      {canApprove && awaitingApprovals ? (
-        <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 ring-1 ring-amber-200">
-          Соберите подтверждения всех указанных участников и организаций.
-        </p>
-      ) : null}
-
-      {status === "rejected" ? (
-        <p className="rounded-xl bg-destructive/10 px-3 py-2 text-xs leading-relaxed text-destructive ring-1 ring-destructive/20">
-          Карточка отклонена
-          {card.reviewedBy ? ` (${card.reviewedBy})` : ""}. В утверждённую базу
-          она не попадает.
+      {status === "rejected" && card.reviewedBy ? (
+        <p className="wrap-anywhere text-sm text-muted-foreground">
+          Решение об отклонении · {card.reviewedBy}
         </p>
       ) : null}
 
       {joint && status !== "approved" ? (
-        <div className="space-y-3 rounded-2xl border border-primary/20 bg-primary/5 p-3">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-foreground">
-            <Handshake className="h-3.5 w-3.5" />
-            Подтверждение вузов-участников
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {requiredUniversityIds.map((universityId) => {
-              const confirmed = approvals.includes(universityId);
-
-              return (
-                <Badge
-                  key={universityId}
-                  variant="outline"
-                  className={cn(
-                    "gap-1.5 bg-white/80",
-                    confirmed
-                      ? "border-emerald-200 text-emerald-700"
-                      : "border-amber-300 text-amber-800"
-                  )}
-                >
-                  {confirmed ? (
-                    <Check className="h-3 w-3" />
-                  ) : (
-                    <Clock className="h-3 w-3" />
-                  )}
-                  {getUniversityName(universityId)}
-                  {confirmed ? " подтвердил" : " ожидает"}
-                </Badge>
-              );
-            })}
-          </div>
+        <section className="space-y-2" aria-label="Подтверждения вузов">
+          <h3 className="flex items-center gap-2 text-sm font-medium">
+            <Handshake className="size-4 shrink-0" aria-hidden="true" />
+            Подтверждения вузов
+          </h3>
+          {universityStatuses}
+          <p className="text-xs text-muted-foreground">
+            {isJointFullyApproved(card)
+              ? "Все вузы-участники подтвердили проект."
+              : "Для утверждения проекта нужны подтверждения всех вузов-участников."}
+          </p>
           {canConfirm ? (
             <Button
               type="button"
               size="sm"
-              className="h-10 sm:h-7"
+              variant="outline"
+              className={actionClass}
               onClick={() => handleModeration("confirm-participation")}
-              disabled={!dbAvailable || busyAction !== null}
+              disabled={actionsDisabled}
             >
-              <UserCheck className="h-4 w-4" />
+              <UserCheck className="size-4" aria-hidden="true" />
               Подтвердить участие вуза
             </Button>
           ) : null}
-          {!isJointFullyApproved(card) ? (
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              Совместный проект не попадёт в утверждённую базу, пока его не
-              подтвердят все вузы-участники.
-            </p>
-          ) : (
-            <p className="text-xs leading-relaxed text-emerald-800">
-              Все вузы-участники подтвердили проект.
-            </p>
-          )}
-        </div>
+        </section>
+      ) : joint && hasRecordedApprovals ? (
+        <details className="group space-y-2">
+          <summary className="flex min-h-10 w-fit max-w-full cursor-pointer list-none items-center gap-2 rounded-sm text-sm font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <ChevronDown
+              className="size-4 shrink-0 group-open:rotate-180"
+              aria-hidden="true"
+            />
+            Подтверждения вузов
+          </summary>
+          {universityStatuses}
+        </details>
       ) : null}
 
       {stakeholderRoles.length > 0 && status === "pending" ? (
-        <section
-          className="flex flex-col items-start gap-3 rounded-2xl border p-3"
-          aria-label="Согласования организаций"
-        >
+        <section className="space-y-2" aria-label="Согласования организаций">
+          <h3 className="text-sm font-medium">Согласования организаций</h3>
           <div className="flex flex-wrap gap-2">
             {stakeholderRoles.map((role) => (
               <Badge
@@ -459,6 +424,7 @@ export function KnowledgeCardAccessPanel({
                 variant={
                   card.stakeholderApprovals?.[role] ? "secondary" : "outline"
                 }
+                className="h-auto min-h-5 max-w-full whitespace-normal"
               >
                 {roleShortLabels[role]} ·{" "}
                 {card.stakeholderApprovals?.[role]
@@ -471,175 +437,130 @@ export function KnowledgeCardAccessPanel({
             <Button
               type="button"
               size="sm"
+              variant="outline"
+              className={actionClass}
               onClick={() => handleModeration("confirm-stakeholder")}
-              disabled={!dbAvailable || busyAction !== null}
+              disabled={actionsDisabled}
             >
-              <UserCheck data-icon="inline-start" />
+              <UserCheck className="size-4" aria-hidden="true" />
               Согласовать сведения
             </Button>
           ) : null}
         </section>
       ) : null}
 
-      {context && (!canRequest || !dbAvailable) && (
-        <div
-          id="edit-request"
-          className="rounded-xl border p-4 text-sm"
-          role="status"
-        >
-          {!currentUser ? (
-            <p>
-              Чтобы оспорить результат и приложить источник,{" "}
-              <Link href="/login" className="text-primary underline">
-                войдите в аккаунт
-              </Link>
-              .
+      {canApprove ? (
+        <section className="space-y-2" aria-label="Решение по карточке">
+          <h3 className="text-sm font-medium">Решение по карточке</h3>
+          <IndicatorApprovalControls
+            card={card}
+            disabled={actionsDisabled}
+            onConfirm={(action) => void handleModeration(action)}
+          />
+          {awaitingApprovals || awaitingIndicator ? (
+            <p className="text-sm text-muted-foreground">
+              {awaitingApprovals && awaitingIndicator
+                ? "До одобрения нужны согласования участников и организаций, а также подтверждение показателя."
+                : awaitingApprovals
+                  ? "До одобрения нужны согласования участников и организаций."
+                  : "До одобрения подтвердите внесённые значения показателя."}
             </p>
-          ) : !dbAvailable ? (
-            "Запросы временно недоступны: нет подключения к базе."
-          ) : (
-            "Ваша роль не позволяет отправить запрос на правку этой карточки."
-          )}
-        </div>
-      )}
-      {canRequest && dbAvailable ? (
-        <form
-          id="edit-request"
-          onSubmit={handleSendRequest}
-          className="space-y-2 rounded-2xl bg-muted/40 p-3 ring-1 ring-border/50"
-        >
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            <MessageSquarePlus className="h-3.5 w-3.5" />
-            Запрос на правку
-          </div>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Textarea
-              aria-label="Текст запроса на правку"
-              className="min-h-28"
-              value={message}
-              onChange={(event) => setMessage(event.target.value)}
-              placeholder="Что нужно изменить и почему"
-              maxLength={1600}
-            />
+          ) : null}
+          <div className="flex flex-wrap gap-2">
             <Button
-              type="submit"
-              className="h-10 sm:h-8"
-              disabled={busyAction !== null || message.trim().length < 10}
+              type="button"
+              size="sm"
+              className={actionClass}
+              onClick={() => handleModeration("approve")}
+              disabled={
+                actionsDisabled || awaitingApprovals || awaitingIndicator
+              }
             >
-              <MessageSquarePlus className="h-4 w-4" />
-              Отправить
+              <CheckCircle2 className="size-4" aria-hidden="true" />
+              {busyAction === "approve" ? "Одобряем…" : "Одобрить"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={actionClass}
+              onClick={() => handleModeration("reject")}
+              disabled={actionsDisabled}
+            >
+              <XCircle className="size-4" aria-hidden="true" />
+              {busyAction === "reject" ? "Отклоняем…" : "Отклонить"}
             </Button>
           </div>
-          <label htmlFor="request-evidence" className="text-sm font-medium">
-            Ссылка на подтверждающий источник
-          </label>
-          <Input
-            id="request-evidence"
-            name="evidenceUrl"
-            type="url"
-            value={evidenceUrl}
-            onChange={(event) => setEvidenceUrl(event.target.value)}
-            placeholder="https://…"
-            maxLength={350}
-          />
-          <p className="text-[11px] text-muted-foreground">
-            Запрос придёт владельцу карточки комментарием и не изменит карточку
-            в обход автора.
-          </p>
-        </form>
-      ) : null}
-
-      {!currentUser ? (
-        <p className="flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-          <LockKeyhole className="h-3.5 w-3.5" />
-          Чтобы увидеть ограничения роли, войдите под демонстрационным
-          аккаунтом.
-        </p>
+        </section>
       ) : null}
 
       {editRequests.length > 0 ? (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Комментарии и запросы на правку
+        <section className="space-y-2" aria-labelledby={historyTitleId}>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 id={historyTitleId} className="text-sm font-medium">
+              {canResolveRequests
+                ? "Запросы на правку"
+                : "Ваши запросы на правку"}
+            </h3>
             {openRequests.length > 0 ? (
               <Badge variant="secondary">{openRequests.length} открыто</Badge>
             ) : null}
           </div>
-          <ul className="space-y-2">
+          <ul className="divide-y divide-border">
             {editRequests.map((request) => (
-              <li
-                key={request.id}
-                className={cn(
-                  "rounded-xl p-3 text-sm ring-1",
-                  request.status === "open"
-                    ? "bg-amber-50/60 ring-amber-200"
-                    : "bg-muted/30 ring-border/50"
-                )}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="break-words font-medium">
-                      {request.authorName}
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      {request.authorRole} · {request.authorOrganization}
-                    </span>
-                  </div>
+              <li key={request.id} className="space-y-2 py-2 text-sm">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="wrap-anywhere font-medium">
+                    {request.authorName}
+                  </span>
+                  <span className="wrap-anywhere text-xs text-muted-foreground">
+                    {request.authorRole} · {request.authorOrganization}
+                  </span>
                   <Badge
-                    variant={request.status === "open" ? "default" : "outline"}
+                    variant={
+                      request.status === "open" ? "secondary" : "outline"
+                    }
                   >
                     {request.status === "open" ? "Открыт" : "Отработан"}
                   </Badge>
                 </div>
-                <p className="mt-1.5 whitespace-pre-line break-words leading-relaxed">
+                <p className="whitespace-pre-line wrap-anywhere leading-relaxed">
                   {request.message}
                 </p>
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span>{formatMoment(request.createdAt)}</span>
-                  {canResolveRequests ? (
-                    <div className="flex w-full gap-2 sm:w-auto">
-                      {request.status === "open" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-10 sm:h-7"
-                          onClick={() =>
-                            handleEditRequestStatus(request.id, "resolve")
-                          }
-                          disabled={busyAction !== null}
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Запрос отработан
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-10 sm:h-7"
-                          onClick={() =>
-                            handleEditRequestStatus(request.id, "reopen")
-                          }
-                          disabled={busyAction !== null}
-                        >
-                          Вернуть в работу
-                        </Button>
-                      )}
-                    </div>
-                  ) : null}
-                </div>
                 {request.status === "resolved" && request.resolution ? (
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="wrap-anywhere text-xs text-muted-foreground">
                     Решение: {request.resolution}
                   </p>
                 ) : null}
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <time dateTime={request.createdAt}>
+                    {formatMoment(request.createdAt)}
+                  </time>
+                  {canResolveRequests ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className={actionClass}
+                      onClick={() =>
+                        handleEditRequestStatus(
+                          request.id,
+                          request.status === "open" ? "resolve" : "reopen"
+                        )
+                      }
+                      disabled={actionsDisabled}
+                    >
+                      {request.status === "open"
+                        ? "Отметить отработанным"
+                        : "Вернуть в работу"}
+                    </Button>
+                  ) : null}
+                </div>
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       ) : null}
-    </div>
+    </section>
   );
 }

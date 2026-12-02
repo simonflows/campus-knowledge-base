@@ -5,6 +5,7 @@ import {
   ArrowDownToLine,
   ArrowLeft,
   ArrowUpRight,
+  ChevronDown,
   Copy,
   Compass,
   History,
@@ -14,7 +15,7 @@ import { toast } from "sonner";
 import { AppLink } from "@/components/navigation/workspace-navigation";
 import { useWorkspaceRequest } from "@/components/demo/workspace-transport";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { MediaLoading } from "./media-loading";
 import { Textarea } from "@/components/ui/textarea";
 import { distributionHref } from "@/lib/distribution-contract";
 import type {
@@ -44,6 +45,7 @@ export type DraftSeed = {
   material: Material;
   run?: EditorRunDto;
   sources?: EditorSourceSummary[];
+  notes?: string;
 };
 type OpenDraft = { id: string; revision?: number };
 const draftPath = "/api/editor/private-drafts";
@@ -76,63 +78,72 @@ function Bases({
   )
     return null;
   return (
-    <section className={styles.bases} aria-labelledby="media-source-heading">
-      <h3 id="media-source-heading">Источники и пробелы</h3>
-      {stale && (
-        <p role="status">
-          Редакция или доступ к источнику изменились. Проверьте факты перед
-          использованием текста.
-        </p>
-      )}
-      {gaps.length > 0 && (
-        <div>
-          <p className="font-medium">Нужен подтверждённый источник</p>
-          <ul className={styles.bullets}>
-            {gaps.map((gap, index) => (
-              <li key={index}>{gap}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {evidence.length > 0 && (
-        <ul className={styles.evidence}>
-          {evidence.map(({ evidenceId, title, label, quote, href }) => (
-            <li key={evidenceId}>
-              <AppLink href={href} target="_blank" rel="noopener noreferrer">
-                {title} <ArrowUpRight size={14} aria-hidden="true" />
-              </AppLink>
-              <p>
-                <strong>{label}</strong> · {quote}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
-      {referenced.length > 0 && (
-        <div>
-          <p>Выбранные карточки</p>
+    <details className={styles.disclosure} open={stale || undefined}>
+      <summary>
+        <span>Источники и пробелы</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </summary>
+      <div className={`${styles.disclosureBody} ${styles.sourceDetails}`}>
+        {stale && (
+          <p role="status">
+            Редакция или доступ к источнику изменились. Проверьте факты перед
+            использованием текста.
+          </p>
+        )}
+        {gaps.length > 0 && (
+          <div>
+            <p className="font-medium">Нужен подтверждённый источник</p>
+            <ul className={styles.bullets}>
+              {gaps.map((gap, index) => (
+                <li key={index}>{gap}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {evidence.length > 0 && (
           <ul className={styles.evidence}>
-            {referenced.map(({ cardId, title, href }) => (
-              <li key={cardId}>
+            {evidence.map(({ evidenceId, title, label, quote, href }) => (
+              <li key={evidenceId}>
                 <AppLink href={href} target="_blank" rel="noopener noreferrer">
                   {title} <ArrowUpRight size={14} aria-hidden="true" />
                 </AppLink>
+                <p>
+                  <strong>{label}</strong> · {quote}
+                </p>
               </li>
             ))}
           </ul>
-        </div>
-      )}
-      {!!proposals?.length && (
-        <div>
-          <p className="font-medium">Идея для съёмки</p>
-          <ul className={styles.bullets}>
-            {proposals.map(({ text }, index) => (
-              <li key={index}>{text}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </section>
+        )}
+        {referenced.length > 0 && (
+          <div>
+            <p>Выбранные карточки</p>
+            <ul className={styles.evidence}>
+              {referenced.map(({ cardId, title, href }) => (
+                <li key={cardId}>
+                  <AppLink
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {title} <ArrowUpRight size={14} aria-hidden="true" />
+                  </AppLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {!!proposals?.length && (
+          <div>
+            <p className="font-medium">Идея для съёмки</p>
+            <ul className={styles.bullets}>
+              {proposals.map(({ text }, index) => (
+                <li key={index}>{text}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </details>
   );
 }
 
@@ -377,10 +388,12 @@ export function MediaDraft({
           seed?.run ? seed.material.data : validated.data
         );
         activeDraft = saved.item;
-        const differs =
-          JSON.stringify(activeDraft.data) !== JSON.stringify(validated.data);
-        accept(activeDraft, differs);
-        if (!differs || !run) {
+        const hasEditsAfterGeneration = Boolean(
+          run &&
+          JSON.stringify(activeDraft.data) !== JSON.stringify(validated.data)
+        );
+        accept(activeDraft, hasEditsAfterGeneration);
+        if (!hasEditsAfterGeneration) {
           setStatus(
             saved.verified
               ? "Черновик сохранён"
@@ -514,8 +527,18 @@ export function MediaDraft({
 
   const result = draft ? (historyData ?? draft) : seed?.run?.result;
   const workingProposal = !draft && Boolean(seed?.run?.workingMaterial);
+  const canAdapt = Boolean(
+    canWrite &&
+    draft &&
+    !historical &&
+    !dirty &&
+    (draft.type === "post" || draft.type === "video_script")
+  );
+  const canDistribute = Boolean(
+    draft && !historical && !dirty && distributionAvailable
+  );
   return (
-    <article className={styles.panel} aria-busy={pendingLoad || busy}>
+    <article className={`${styles.panel} ${styles.section}`}>
       <Button
         type="button"
         variant="ghost"
@@ -538,12 +561,11 @@ export function MediaDraft({
           Изменения личных материалов временно недоступны
         </p>
       )}
-      {pendingLoad && (
-        <Skeleton
-          className="my-4 h-20 w-full"
-          aria-label="Открываем черновик"
-        />
-      )}
+      <MediaLoading
+        pending={pendingLoad}
+        label="Открываем черновик"
+        className="my-4 h-20 w-full"
+      />
       {importDraft && (
         <AppLink
           href={`/knowledge/import?draft=${encodeURIComponent(importDraft)}`}
@@ -571,7 +593,22 @@ export function MediaDraft({
         </Button>
       )}
       {material && (
-        <div className={styles.stack}>
+        <div className={styles.stack} aria-busy={busy}>
+          {seed?.notes && (
+            <details className={styles.disclosure}>
+              <summary>
+                <span>Вводные из задачи</span>
+                <ChevronDown size={16} aria-hidden="true" />
+              </summary>
+              <div className={styles.disclosureBody}>
+                <p className={styles.note}>
+                  Вводные видны до закрытия редактора. Чтобы сохранить нужное,
+                  перенесите его в поля черновика.
+                </p>
+                <p className="mt-2 whitespace-pre-wrap">{seed.notes}</p>
+              </div>
+            </details>
+          )}
           {workingProposal && comparison && working && (
             <section
               className={styles.bases}
@@ -587,8 +624,8 @@ export function MediaDraft({
               <div className={styles.pair}>
                 <label className={styles.field}>
                   <span>Сохранённая редакция {working.revision}</span>
-                    <Textarea
-                      aria-label={`Сохранённая редакция ${working.revision}`}
+                  <Textarea
+                    aria-label={`Сохранённая редакция ${working.revision}`}
                     readOnly
                     rows={8}
                     value={materialText(comparison.original)}
@@ -596,7 +633,12 @@ export function MediaDraft({
                 </label>
                 <label className={styles.field}>
                   <span>Предлагаемая редакция</span>
-                    <Textarea aria-label="Предлагаемая редакция" readOnly rows={8} value={text} />
+                  <Textarea
+                    aria-label="Предлагаемая редакция"
+                    readOnly
+                    rows={8}
+                    value={text}
+                  />
                 </label>
               </div>
               {comparison.stale && (
@@ -680,47 +722,6 @@ export function MediaDraft({
             >
               <Copy aria-hidden="true" /> Копировать текст
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={download}
-              disabled={!text.trim()}
-            >
-              <ArrowDownToLine aria-hidden="true" /> Скачать .txt
-            </Button>
-            {draft && !historical && !dirty && distributionAvailable && (
-              <Button
-                type="button"
-                variant="outline"
-                nativeButton={false}
-                render={
-                  <AppLink
-                    href={distributionHref({
-                      kind: "draft",
-                      id: draft.id,
-                      revision: String(draft.revision),
-                    })}
-                  />
-                }
-              >
-                <Compass data-icon="inline-start" aria-hidden="true" /> Где
-                рассказать
-              </Button>
-            )}
-            {canWrite &&
-              draft &&
-              !historical &&
-              !dirty &&
-              draft.type !== "knowledge_candidate" &&
-              ["post", "video_script"].includes(draft.type) && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => onImprove(draft)}
-                >
-                  Объяснить для другой аудитории
-                </Button>
-              )}
           </div>
           {status && (
             <p role="status" className={styles.note}>
@@ -769,6 +770,50 @@ export function MediaDraft({
             )}
             proposals={draft ? undefined : seed?.run?.result?.proposals}
           />
+          <details className={styles.disclosure}>
+            <summary>
+              <span>Другие действия</span>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <div className={`${styles.disclosureBody} ${styles.actions}`}>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={download}
+                disabled={!text.trim()}
+              >
+                <ArrowDownToLine aria-hidden="true" /> Скачать .txt
+              </Button>
+              {canDistribute && draft && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  nativeButton={false}
+                  render={
+                    <AppLink
+                      href={distributionHref({
+                        kind: "draft",
+                        id: draft.id,
+                        revision: String(draft.revision),
+                      })}
+                    />
+                  }
+                >
+                  <Compass data-icon="inline-start" aria-hidden="true" /> Где
+                  рассказать
+                </Button>
+              )}
+              {canAdapt && draft && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onImprove(draft)}
+                >
+                  Объяснить для другой аудитории
+                </Button>
+              )}
+            </div>
+          </details>
         </div>
       )}
     </article>

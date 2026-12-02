@@ -137,7 +137,7 @@ if (process.argv[1]?.endsWith("test-strategy-ui-120.ts")) {
     );
     assert.match(html, /Нет подтверждённых данных/);
     assert.match(html, /0 шт\./);
-    assert.match(html, /На подтверждении/);
+    assert.match(html, /На согласовании/);
   });
 
   test("partial measurements require explicit completion or clear and exponent values round-trip", () => {
@@ -171,7 +171,7 @@ export async function runStrategyUi(page: Page, base: string) {
   assert.equal(await requireFixtureServer(), base);
 
   const suffix = randomUUID().slice(0, 8);
-  const documentTitle = `Документ QA ${suffix}`;
+  const documentTitle = `Дорожная карта научно-технологического развития кампуса «Южный Урал» QA ${suffix}`;
   const projectTitle = `Проект QA ${suffix}`;
   const indicatorTitle = `Показатель QA ${suffix}`;
   const editor = page.locator(".data-index-editor form");
@@ -236,12 +236,34 @@ export async function runStrategyUi(page: Page, base: string) {
   async function noOverflow() {
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
+      const { scrollWidth, offenders } = await page.evaluate(async () => {
+        // Inspect the painted responsive layout after changing the viewport.
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        );
+        const { document, innerWidth } = window;
+        const scrollWidth = document.documentElement.scrollWidth;
+        const offenders: string[] = [];
+        if (scrollWidth > innerWidth + 1) {
+          for (const element of Array.from(document.querySelectorAll("body *")).reverse()) {
+            const rect = element.getBoundingClientRect();
+            if (!rect.width || !rect.height) continue;
+            const contentRight = getComputedStyle(element).overflowX === "visible"
+              ? rect.left + element.scrollWidth
+              : rect.right;
+            if (Math.max(rect.right, contentRight) <= innerWidth + 1) continue;
+            if (element.closest('[aria-hidden="true"]')) continue;
+            const selector = element.id ? `#${element.id}` : element.localName;
+            offenders.push(`${selector}: ${Math.round(rect.width)}/${element.scrollWidth}px`);
+            if (offenders.length === 6) break;
+          }
+        }
+        return { scrollWidth, offenders };
+      });
       assert.equal(
-        await page.evaluate(
-          () => window.document.documentElement.scrollWidth <= innerWidth + 1
-        ),
+        scrollWidth <= width + 1,
         true,
-        `Переполнение на ширине ${width}`
+        `Переполнение на ширине ${width}: ${scrollWidth}px${offenders.length ? ` (${offenders.join(", ")})` : ""}`
       );
     }
   }
@@ -302,7 +324,9 @@ export async function runStrategyUi(page: Page, base: string) {
     })
   );
   assert.equal(document.status, "pending");
-  const approve = page.getByRole("button", { name: "Одобрить", exact: true });
+  const approve = page
+    .getByRole("region", { name: "Решение по карточке" })
+    .getByRole("button", { name: "Одобрить", exact: true });
   assert.equal(
     (await writeCard(approve, `${responsePath}/${document.id}/moderation`))
       .status,

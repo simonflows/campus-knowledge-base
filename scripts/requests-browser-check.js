@@ -187,12 +187,11 @@ module.exports = async function runRequestBrowserChecks(page, credentials) {
     check(approved.status === "approved" && approved.candidateCardId === final.candidateCardId, "Request now reports approval and links the official card");
     const view = await recipient.newPage();
     await view.goto(base + "/requests");
-    check(
-      (await view
-        .getByRole("heading", { name: "Входящие запросы", exact: true })
-        .count()) === 1,
-      "Requests page"
-    );
+    const threadList = view.getByRole("region", { name: "Переписка", exact: true });
+    const incomingFilter = threadList.getByRole("button", { name: "Входящие", exact: true });
+    await incomingFilter.click();
+    check(await incomingFilter.getAttribute("aria-pressed") === "true", "Recipient can open incoming requests");
+    await threadList.getByRole("button", { name: new RegExp(input.subject) }).first().waitFor();
     await view.setViewportSize({ width: 390, height: 844 });
     check(
       await view.evaluate(

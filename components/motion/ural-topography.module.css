@@ -14,19 +14,19 @@
   height: 100%;
 }
 
-.ridge:first-child {
+.ridge:nth-of-type(1) {
   inset-inline-start: 0;
-  mask-image: linear-gradient(to right, #000 67%, transparent);
+  mask-image: linear-gradient(to right, #000 30%, #000a 58%, transparent 92%);
 }
 
-.ridge:last-child {
+.ridge:nth-of-type(2) {
   inset-inline-end: 0;
-  mask-image: linear-gradient(to left, #000 67%, transparent);
+  mask-image: linear-gradient(to left, #000 38%, #000a 65%, transparent 96%);
 }
 
 @media (max-width: 640px) {
   .ridge {
-    opacity: 0.58;
+    opacity: 0.52;
   }
 }
 

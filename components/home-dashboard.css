@@ -1,0 +1,965 @@
+.atlas-hero.canon-home-hero {
+  --home-ink: #251b39;
+  --home-muted: #55496a;
+  --home-violet: #553686;
+  --home-focus: #6944a2;
+  --home-line: #b7aaca;
+  --home-milk: #fffcf8;
+  --home-shortcut-radius: 1rem;
+  --home-shortcut-padding: 0.25rem;
+  --home-shortcut-hover: #f0e9f8;
+  display: grid;
+  min-height: min(44rem, calc(100svh - 8.5rem));
+  padding-block: 0;
+  overflow: clip;
+  border: 0;
+  border-radius: 0;
+  background: #f7f6f3;
+  color: var(--home-ink);
+}
+
+.canon-home-hero.atlas-hero [data-home-topography] {
+  opacity: 0.48;
+}
+
+.canon-home-hero.atlas-hero [data-home-topography] canvas {
+  width: 52%;
+}
+
+.canon-home-hero.atlas-hero [data-home-topography] canvas:last-child {
+  width: 56%;
+}
+
+.canon-home-hero .atlas-wrap.canon-home-stage {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  width: min(72rem, calc(100% - 2 * var(--atlas-gutter)));
+  gap: clamp(2.2rem, 6svh, 4.55rem);
+  padding-block: clamp(3rem, 7svh, 5.5rem) 3.65rem;
+}
+
+.canon-home-intro {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+}
+
+.canon-home-hero h1#campus-title {
+  margin: 0;
+  font-family: var(--font-heading), system-ui, sans-serif;
+  font-size: clamp(2.3rem, 5.25vw, 5.05rem);
+  font-weight: 720;
+  line-height: 0.99;
+  letter-spacing: -0.07em;
+  text-wrap: balance;
+}
+
+.canon-home-hero #campus-title span {
+  display: block;
+  margin-top: 0.18em;
+  color: #4b326f;
+  font-size: 0.91em;
+  font-weight: 650;
+  letter-spacing: -0.055em;
+}
+
+.canon-home-subtitle {
+  display: grid;
+  place-items: center;
+  margin-block-start: clamp(1.05rem, 2.4vw, 1.8rem);
+  color: #3e3056;
+  font-size: clamp(1rem, 2vw, 1.46rem);
+  font-weight: 550;
+  line-height: 1.3;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+/* All phrases share a grid cell so wrapping on a phone never moves the search. */
+.canon-home-subtitle > span {
+  grid-area: 1 / 1;
+}
+
+.canon-home-subtitle > [aria-hidden] {
+  opacity: 0;
+  user-select: none;
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .canon-home-subtitle > span {
+    animation: canon-subtitle-turn 25s ease-in-out infinite;
+    animation-delay: var(--phrase-delay, 0s);
+  }
+
+  .canon-home-subtitle > :nth-child(2) { --phrase-delay: -20s; }
+  .canon-home-subtitle > :nth-child(3) { --phrase-delay: -15s; }
+  .canon-home-subtitle > :nth-child(4) { --phrase-delay: -10s; }
+  .canon-home-subtitle > :nth-child(5) { --phrase-delay: -5s; }
+}
+
+@keyframes canon-subtitle-turn {
+  0%, 17% { opacity: 1; transform: translateY(0); }
+  18.5%, 95% { opacity: 0; transform: translateY(-0.2em); }
+  98.5% { opacity: 0; transform: translateY(0.2em); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.canon-home-hero .campus-home-search {
+  width: min(100%, 34rem);
+  margin-top: clamp(1.4rem, 3.3vw, 2.65rem);
+}
+
+.canon-home-hero .campus-home-search .atlas-search {
+  border-color: #ada0c1;
+  border-radius: 999px;
+  background: #fffcfa;
+  color: var(--home-ink);
+  box-shadow: 0 12px 30px #4c326b18, 0 1px 3px #4c326b10;
+}
+
+.canon-home-hero .campus-home-search .atlas-search:focus-within {
+  outline-color: var(--home-focus);
+}
+
+.canon-home-hero .atlas-search input,
+.canon-home-hero .atlas-search > svg {
+  color: var(--home-ink);
+}
+
+.canon-home-hero .atlas-search input::placeholder {
+  color: #645875;
+  opacity: 1;
+}
+
+.canon-home-hero .atlas-search button {
+  border-radius: 999px;
+  background: #553785;
+  color: #fff;
+}
+
+.canon-home-hero .atlas-search button:hover {
+  background: #412467;
+}
+
+.canon-home-hero .atlas-search button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -5px;
+}
+
+.canon-home-hero .campus-search-examples {
+  margin-top: 6px;
+  color: var(--home-muted);
+  font-size: 0.8rem;
+}
+
+.canon-home-hero .campus-search-examples button {
+  color: #4b326e;
+  text-decoration-color: #8e77af;
+}
+
+.canon-home-hero .campus-search-examples button:is(:hover, :focus-visible) {
+  color: #382056;
+  text-decoration-color: currentColor;
+}
+
+.canon-home-hero .campus-search-examples button:focus-visible {
+  outline-color: var(--home-focus);
+}
+
+.canon-home-shortcuts > ul {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: var(--home-shortcut-padding);
+  border: 1px solid #bfb2d1;
+  border-radius: var(--home-shortcut-radius);
+  background: #fffdf9ed;
+  box-shadow: 0 18px 34px #50376612, 0 1px 2px #50376612;
+  list-style: none;
+}
+
+.canon-home-shortcuts li {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  padding: 2px;
+}
+
+.canon-home-shortcuts li + li::before {
+  position: absolute;
+  inset-block: 0.875rem;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  background: var(--home-line);
+  opacity: 0.48;
+  content: "";
+}
+
+.canon-home-shortcuts li > a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  min-width: 0;
+  min-height: 76px;
+  height: 100%;
+  padding: 0.65rem clamp(0.65rem, 1.15vw, 1rem);
+  gap: clamp(0.45rem, 1vw, 0.8rem);
+  border-radius: 0.75rem;
+  color: var(--home-ink);
+  transition:
+    background-color var(--m-in) ease,
+    color var(--m-in) ease;
+}
+
+/* The entire grid cell is one hit target, including the gutter around its painted tile. */
+.canon-home-shortcuts li > a::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  content: "";
+}
+
+.canon-home-shortcuts li::before,
+.canon-home-shortcuts li::after {
+  pointer-events: none;
+}
+
+.canon-home-shortcut-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  aspect-ratio: 1;
+  border: 1px solid #d5c7e9;
+  border-radius: 0.65rem;
+  background: #f0e9fa;
+  color: #563a81;
+}
+
+.canon-home-shortcuts li:nth-child(3) .canon-home-shortcut-icon {
+  border-color: transparent;
+  background: #f7ecdf;
+  color: #773f2a;
+}
+
+.canon-home-shortcut-text > strong,
+.canon-home-shortcut-text > small {
+  display: block;
+}
+
+.canon-home-shortcut-text > strong {
+  font-size: 0.92rem;
+  font-weight: 660;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+.canon-home-shortcut-text > small {
+  margin-top: 4px;
+  color: #5e526e;
+  font-size: 0.75rem;
+  line-height: 1.25;
+}
+
+.canon-home-shortcut-arrow {
+  justify-self: end;
+  color: #63448e;
+}
+
+.canon-home-shortcuts li > a:focus-visible {
+  outline: 2px solid var(--home-focus);
+  outline-offset: -2px;
+  background-color: var(--home-shortcut-hover);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .canon-home-shortcuts li > a:hover {
+    background-color: var(--home-shortcut-hover);
+  }
+}
+
+html.dark .atlas-hero.canon-home-hero {
+  --home-shortcut-hover: var(--accent);
+}
+
+.canon-home-section {
+  --home-panel: #fffcf8;
+  --home-stroke: #d7cdde;
+  --home-text: #583f75;
+  --home-hover: #f7eef9;
+  --home-focus-ring: #6944a2;
+  --home-action: #563984;
+  --home-action-text: #fff;
+  --home-action-hover: #402761;
+  --primary: #573b83;
+  --muted: #eee7f6;
+  --muted-foreground: #564762;
+  color: #2a1e3d;
+}
+
+html.dark .canon-home-section {
+  --home-hover: #21263c;
+  --home-focus-ring: var(--ring);
+  --home-action: #c9bcff;
+  --home-action-text: #201738;
+  --home-action-hover: #ddd4ff;
+}
+
+.canon-home-section.atlas-passport {
+  border-block-color: #e9e0ed;
+  background: #f7f2f684;
+}
+
+.canon-home-section .atlas-section-heading {
+  align-items: center;
+}
+
+.canon-home-section .atlas-inline {
+  border-radius: 0.5rem;
+}
+
+.canon-home-section :is(.atlas-tool-card, .atlas-uni-card) {
+  border-color: var(--home-stroke);
+  border-radius: 0.87rem;
+  background: var(--home-panel);
+}
+
+.canon-home-section :is(.atlas-uni-name strong, .atlas-tool-body h3) {
+  color: inherit;
+}
+
+.canon-home-section .atlas-section-heading h2 {
+  font-weight: 630;
+  letter-spacing: -0.045em;
+}
+
+.canon-passport-summary {
+  container: passport / inline-size;
+  --home-metric-inset: clamp(0.95rem, 1.35vw, 1.35rem);
+  --home-metric-size: clamp(1.375rem, 0.95rem + 0.65vw, 1.65rem);
+  --home-metric-highlight-ink: color-mix(
+    in srgb,
+    var(--home-text) 62%,
+    var(--foreground)
+  );
+  border: 1px solid var(--home-stroke);
+  border-radius: 1rem;
+  overflow: clip;
+  background: var(--home-panel);
+}
+
+.canon-home-section .canon-home-metrics {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: 0;
+  margin: 0;
+}
+
+.canon-home-metrics > .atlas-metric-card {
+  --home-metric-ink: var(--home-text);
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 2;
+  grid-column: span 2;
+  min-inline-size: 0;
+  height: auto;
+  padding: var(--home-metric-inset);
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  transition-property: none;
+}
+
+.canon-home-metrics > .atlas-metric-card:has(a:focus-visible) {
+  --home-metric-ink: var(--home-metric-highlight-ink);
+  background-color: var(--home-hover);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .canon-home-metrics > .atlas-metric-card:hover {
+    --home-metric-ink: var(--home-metric-highlight-ink);
+    background-color: var(--home-hover);
+  }
+}
+
+.canon-home-metrics > .atlas-metric-card:has(.atlas-home-metric-part + .atlas-home-metric-part) {
+  grid-column: span 3;
+}
+
+.canon-home-metrics > .atlas-metric-card:has(.atlas-home-metric-value[data-phases]) {
+  grid-column: span 4;
+}
+
+.canon-home-metrics:has(.atlas-metric-note) > .atlas-metric-card {
+  grid-row: span 3;
+}
+
+.canon-home-metrics > .atlas-metric-card + .atlas-metric-card {
+  border-inline-start: 1px solid var(--home-stroke);
+}
+
+.canon-home-section .canon-home-metrics dt {
+  margin-block-end: 0.65rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  font-weight: 625;
+  overflow-wrap: anywhere;
+}
+
+.canon-passport-summary .canon-metric-number,
+.canon-home-section.atlas-passport .atlas-metric-card dd.atlas-home-metric-value {
+  color: var(--home-metric-ink);
+  font-family: var(--font-heading), system-ui, sans-serif;
+  font-size: var(--home-metric-size);
+  font-weight: 640;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+}
+
+.canon-home-section.atlas-passport .atlas-metric-card dd.atlas-home-metric-value {
+  display: grid;
+  align-self: start;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: clamp(0.6rem, 1.1vw, 1rem);
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.canon-home-section.atlas-passport .atlas-metric-card dd[data-phases] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.canon-home-metrics [data-phases] .canon-metric-number,
+.canon-home-metrics [data-phases] small {
+  white-space: nowrap;
+}
+
+.canon-home-metrics .atlas-home-metric-part {
+  flex-flow: column nowrap;
+  align-items: flex-start;
+  align-self: start;
+  gap: 0.25rem;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.canon-home-metrics .atlas-home-metric-part small {
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.canon-home-metrics .canon-metric-number {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition-property: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .canon-home-metrics > .atlas-metric-card {
+    transition: background-color var(--m-in) var(--m-ease);
+  }
+
+  html:not([data-motion="off"]) .canon-home-metrics .canon-metric-number {
+    transition: color var(--m-in) var(--m-ease);
+  }
+}
+
+.canon-home-metrics .atlas-metric-note {
+  margin: 0.65rem 0 0;
+  padding: 0;
+  color: var(--muted-foreground);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.canon-passport-summary :is(.atlas-metric-note, .canon-research-basis) a {
+  width: fit-content;
+  color: var(--primary);
+  font-weight: 550;
+}
+
+.canon-home-section.atlas-passport
+  :is(.atlas-section-heading .atlas-inline, .canon-passport-summary a):focus-visible {
+  outline: 2px solid var(--home-focus-ring);
+  outline-offset: 3px;
+}
+
+.canon-home-metrics + .atlas-passport-context {
+  border-block-start: 1px solid var(--home-stroke);
+}
+
+.canon-home-section .atlas-passport-context h3 {
+  font-size: 1.0625rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.canon-research-topics {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 0.85rem clamp(1.25rem, 4vw, 3.25rem);
+}
+
+.canon-research-topics h3 {
+  margin-block-end: 0.3rem;
+}
+
+.canon-research-basis {
+  margin-block-start: 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.canon-home-section .atlas-passport-context {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding: var(--home-metric-inset);
+  border-radius: 0 0 1rem 1rem;
+  background: color-mix(in srgb, var(--home-panel) 65%, var(--muted));
+  overflow-wrap: anywhere;
+}
+
+.canon-home-section .atlas-passport-context p {
+  max-inline-size: none;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+@container passport (max-width: 62rem) {
+  .canon-home-section .canon-home-metrics {
+    grid-auto-flow: row;
+    grid-template-rows: auto;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .canon-home-metrics > .atlas-metric-card,
+  .canon-home-metrics > .atlas-metric-card:has(.atlas-home-metric-part + .atlas-home-metric-part),
+  .canon-home-metrics > .atlas-metric-card:has(.atlas-home-metric-value[data-phases]) {
+    grid-column: auto;
+  }
+  .canon-home-metrics > .atlas-metric-card:nth-child(odd) {
+    border-inline-start: 0;
+  }
+  .canon-home-metrics > .atlas-metric-card:nth-child(n + 3) {
+    border-block-start: 1px solid var(--home-stroke);
+  }
+}
+
+@container passport (max-width: 45rem) {
+  .canon-home-section .canon-home-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .canon-home-metrics > .atlas-metric-card,
+  .canon-home-metrics:has(.atlas-metric-note) > .atlas-metric-card {
+    grid-row: auto;
+    grid-template-rows: auto;
+    gap: 0.35rem;
+  }
+  .canon-home-section .canon-home-metrics dt {
+    margin: 0;
+  }
+  .canon-home-metrics > .atlas-metric-card + .atlas-metric-card {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--home-stroke);
+  }
+  .canon-home-section.atlas-passport .atlas-metric-card dd[data-phases] {
+    justify-content: flex-start;
+    gap: 0.7rem 1rem;
+  }
+}
+
+@container passport (max-width: 36rem) {
+  .canon-research-topics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.canon-resident-viewport {
+  --resident-gap: clamp(0.65rem, 1.4vw, 1rem);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding-block: 0.25rem 0.5rem;
+  scrollbar-width: none;
+  scroll-behavior: auto;
+  mask-image: linear-gradient(to right, #0008, #000 0.55rem, #000 calc(100% - 0.85rem), transparent);
+}
+
+.canon-resident-viewport:focus-visible,
+.canon-resident-viewport:has(:focus-visible) {
+  mask-image: none;
+}
+
+@media (forced-colors: active) {
+  .canon-resident-viewport {
+    mask-image: none;
+  }
+}
+
+.canon-resident-list {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(16rem, 24%, 18.5rem);
+  gap: var(--resident-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.canon-resident-list > li {
+  min-width: 0;
+  --resident-ink: #514179;
+}
+
+.canon-resident-list [data-resident-id="susu"] { --resident-ink: #395c8b; }
+.canon-resident-list [data-resident-id="csu"] { --resident-ink: #366e5e; }
+.canon-resident-list [data-resident-id="midis"] { --resident-ink: #974d67; }
+.canon-resident-list [data-resident-id="susmu"] { --resident-ink: #35737a; }
+.canon-resident-list [data-resident-id="sursau"] { --resident-ink: #5e6a3b; }
+.canon-resident-list [data-resident-id="mgtu"] { --resident-ink: #956039; }
+
+.canon-resident-list .atlas-uni-card {
+  border-color: color-mix(in srgb, var(--resident-ink) 24%, var(--home-panel));
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--resident-ink) 3%, var(--home-panel));
+}
+
+.canon-resident-list [data-resident-copy] {
+  cursor: pointer;
+}
+
+.canon-resident-list .atlas-uni-link {
+  min-width: 0;
+  height: 100%;
+  gap: 0.875rem;
+  padding: clamp(0.95rem, 1.4vw, 1.15rem);
+  border-radius: inherit;
+  overflow-wrap: anywhere;
+}
+
+.canon-resident-list .atlas-uni-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.55rem 0.65rem;
+}
+
+.canon-resident-list .atlas-uni-monogram {
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border-radius: 0.75rem 0.75rem 0.75rem 0.2rem;
+  background: var(--resident-ink);
+  color: white;
+  font-size: 0.875rem;
+}
+
+.canon-resident-list .atlas-uni-name {
+  min-inline-size: 0;
+}
+
+.canon-resident-list .atlas-uni-name strong {
+  font-size: clamp(1.175rem, 1.55vw, 1.375rem);
+  line-height: 1.12;
+}
+
+.canon-resident-list .atlas-uni-full-name {
+  grid-column: 1 / -1;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.canon-resident-list .atlas-uni-arrow {
+  inline-size: 1.45rem;
+  block-size: 1.45rem;
+  padding: 0.2rem;
+  border: 1px solid var(--home-stroke);
+  border-radius: 50%;
+  color: var(--home-text);
+}
+
+.canon-resident-profile {
+  font-size: 0.9rem;
+  line-height: 1.48;
+}
+
+.canon-resident-list .atlas-uni-tags {
+  gap: 0.3rem;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid color-mix(in srgb, var(--resident-ink) 18%, var(--home-panel));
+}
+
+.canon-resident-list .atlas-uni-tags span {
+  padding: 0.16rem 0.42rem;
+  border-radius: 0.35rem;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--resident-ink) 9%, var(--home-panel));
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.canon-resident-list .atlas-uni-tags span + span::before {
+  content: none;
+}
+
+.canon-home-section .atlas-tools.atlas-bento-tools {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.canon-home-section .atlas-tool-slot:nth-child(n) {
+  grid-column: auto;
+}
+
+.canon-projects,
+.canon-publishing {
+  padding-block: clamp(1.55rem, 3.9vw, 3.65rem);
+}
+
+.canon-home-project-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.75rem, 1.5vw, 1rem);
+}
+
+.canon-home-project-links a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1rem;
+  padding: clamp(0.95rem, 2vw, 1.5rem);
+  border: 1px solid var(--home-stroke);
+  border-radius: 0.875rem;
+  background: var(--home-panel);
+  color: inherit;
+}
+
+.canon-home-project-links h3 {
+  font-size: 1.15rem;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+
+.canon-home-project-links p,
+.canon-home-publishing-panel > p {
+  max-inline-size: 65ch;
+  color: var(--muted-foreground);
+  font-size: 0.9rem;
+  line-height: 1.55;
+}
+
+.canon-home-project-links p {
+  margin-block-start: 0.3rem;
+}
+
+.canon-home-project-links svg {
+  margin-block-start: 0.15rem;
+  color: var(--home-text);
+}
+
+.canon-home-publishing-panel {
+  padding: clamp(1.1rem, 3vw, 2.55rem);
+  border: 1px solid var(--home-stroke);
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--home-panel), var(--muted) 55%);
+}
+
+.canon-home-publishing-panel .atlas-section-heading {
+  margin-block-end: 0.7rem;
+}
+
+.canon-home-publishing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1.1rem;
+  margin-block-start: 1.05rem;
+}
+
+.canon-home-publishing-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-block-size: 44px;
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.55rem;
+  color: var(--home-action-text);
+  background: var(--home-action);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.canon-home-publishing-start svg,
+.canon-home-section .atlas-inline svg {
+  flex-shrink: 0;
+}
+
+.canon-home-section :is(a, button, .canon-resident-viewport):focus-visible {
+  outline: 2px solid var(--home-focus-ring);
+  outline-offset: 3px;
+}
+
+.canon-home-section :is(.atlas-uni-link, .canon-resident-viewport):focus-visible {
+  outline-offset: -3px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .canon-home-section :is(.atlas-tool-card, .atlas-uni-card):hover,
+  .canon-home-project-links a:hover {
+    background: var(--home-hover);
+  }
+
+  .canon-home-publishing-start:hover {
+    background: var(--home-action-hover);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"])
+    :is(.canon-home-project-links a, .canon-home-publishing-start) {
+    transition: background-color var(--m-in) ease;
+  }
+}
+
+html[data-motion="off"] .atlas-universities.canon-home-section :is(.atlas-uni-card, .atlas-uni-link, .atlas-uni-arrow, .atlas-uni-monogram, .atlas-inline svg) {
+  transition: none;
+  transform: none;
+}
+
+@media (max-width: 920px) {
+  .canon-resident-list {
+    grid-auto-columns: clamp(15rem, 35%, 17.5rem);
+  }
+}
+
+@media (max-width: 640px) {
+  .canon-home-section :is(.atlas-tools.atlas-bento-tools, .canon-home-project-links) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .canon-resident-list {
+    grid-auto-columns: min(81%, 17rem);
+  }
+}
+
+@media (max-width: 960px) {
+  .canon-home-shortcuts > ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .canon-home-shortcuts li:nth-child(3)::before {
+    content: none;
+  }
+
+  .canon-home-shortcuts li:nth-child(n + 3)::after {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0.75rem;
+    block-size: 1px;
+    background: var(--home-line);
+    opacity: 0.48;
+    content: "";
+  }
+}
+
+@media (max-width: 640px) {
+  .atlas-hero.canon-home-hero {
+    min-height: auto;
+  }
+
+  .canon-home-hero .atlas-wrap.canon-home-stage {
+    gap: 1.5rem;
+    padding-block: clamp(3rem, 9.5svh, 5rem) 3.65rem;
+  }
+
+  .canon-home-hero h1#campus-title {
+    font-size: clamp(1.8rem, 7.7vw, 2.9rem);
+    letter-spacing: -0.055em;
+  }
+
+  .canon-home-hero.atlas-hero [data-home-topography] canvas,
+  .canon-home-hero.atlas-hero [data-home-topography] canvas:last-child {
+    width: 72%;
+  }
+
+  .canon-home-hero .campus-search-examples {
+    gap: 0 10px;
+  }
+
+  .canon-home-shortcuts li > a {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    padding: 0.65rem 0.55rem;
+    gap: 0.35rem 0.5rem;
+    min-height: 70px;
+  }
+
+  .canon-home-shortcut-icon {
+    width: 29px;
+  }
+
+  .canon-home-shortcut-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .canon-home-shortcut-text > strong {
+    font-size: 0.8125rem;
+  }
+
+  .canon-home-shortcut-text > small {
+    font-size: 0.6875rem;
+  }
+
+  .canon-home-shortcut-arrow {
+    display: none;
+  }
+
+  .atlas-passport.canon-home-section .atlas-section-heading {
+    align-items: start;
+    gap: 0.25rem;
+  }
+}
+
+@media (max-width: 22.5em) {
+  html[data-text-size="large"] .canon-home-shortcuts > ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html[data-text-size="large"] .canon-home-shortcuts li > a {
+    align-items: center;
+    min-height: 60px;
+  }
+
+  html[data-text-size="large"] .canon-home-shortcuts li + li::before {
+    inset-block: 0 auto;
+    inset-inline: 0.75rem;
+    inline-size: auto;
+    block-size: 1px;
+    content: "";
+  }
+
+  html[data-text-size="large"] .canon-home-shortcuts li:nth-child(n + 3)::after {
+    content: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canon-home-shortcuts li > a {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .canon-home-hero .atlas-search,
+  .canon-home-hero .atlas-search button,
+  .canon-home-shortcuts > ul {
+    border: 1px solid ButtonText;
+  }
+}

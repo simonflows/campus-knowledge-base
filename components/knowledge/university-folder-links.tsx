@@ -10,7 +10,7 @@ export function UniversityFolderLinks({
   folder: KnowledgeFolderNode;
 }) {
   return (
-    <nav aria-label="Разделы вуза">
+    <nav aria-label="Разделы вуза" className="data-folder-navigation">
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {folder.children?.map((child) => {
           const Icon = getFolderIcon(child);

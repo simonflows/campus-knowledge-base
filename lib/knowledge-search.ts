@@ -5,6 +5,7 @@ import {
 } from "./strategy-evidence";
 import {
   getUniversityName,
+  getApprovedVersion,
   placementStatusLabels,
   type KnowledgeCard,
 } from "./knowledge";
@@ -274,14 +275,30 @@ export function knowledgeCardMatch(
   return score;
 }
 
+// Editorial search labels belong to one project identity. They are never source evidence.
+const traumaProjectAliases = ["Травмпункт", "виртуальный тренажёр", "3D-тренажёр"].map(normalizeKnowledgeText);
+
+export function alternativeNameResultTitle(card: KnowledgeCard, query: string): string | null {
+  if (card.type !== "project" || card.id !== "joint-midis-susmu-trauma") return null;
+  const normalized = normalizeKnowledgeText(query).replace(/^[«"“]|[»"”]$/gu, "");
+  if (!traumaProjectAliases.includes(normalized)) return null;
+  const approved = getApprovedVersion(card);
+  return approved && normalized !== normalizeKnowledgeText(approved.title) ? approved.title : null;
+}
+
+export function matchesAlternativeName(card: KnowledgeCard, query: string): boolean {
+  return alternativeNameResultTitle(card, query) !== null;
+}
+
 export function searchKnowledgeCards(
   cards: KnowledgeCard[],
-  query: string
+  query: string,
+  includeSearchAliases = false
 ): KnowledgeCard[] {
   const terms = knowledgeQueryTerms(query);
   if (!terms.length) return query.trim() ? [] : cards;
   return cards
-    .map((card) => ({ card, score: knowledgeCardMatch(card, terms) }))
+    .map((card) => ({ card, score: includeSearchAliases && matchesAlternativeName(card, query) ? 30 : knowledgeCardMatch(card, terms) }))
     .filter(({ score }) => score > 0)
     .sort((first, second) => second.score - first.score)
     .map(({ card }) => card);

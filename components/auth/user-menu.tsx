@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { LogIn, LogOut, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button-variants";
+import { SectionNavigation } from "@/components/navigation/section-navigation";
 import { roleShortLabels, type SessionUser } from "@/lib/auth";
 import { clearEditorialRecovery } from "@/lib/editorial-session-cleanup";
 
@@ -16,9 +17,18 @@ type UserMenuProps = {
   initialUser: SessionUser | null;
 };
 
+function AccountLink(props: ComponentProps<typeof Link>) {
+  return (
+    <SectionNavigation>
+      {({ pathname }) => (
+        <Link {...props} aria-current={pathname === "/login" ? "page" : undefined} />
+      )}
+    </SectionNavigation>
+  );
+}
+
 export function UserMenu({ initialUser }: UserMenuProps) {
   const router = useRouter();
-  const accountCurrent = usePathname() === "/login" ? "page" : undefined;
   const [isBusy, setIsBusy] = useState(false);
 
   const handleLogout = async () => {
@@ -41,26 +51,24 @@ export function UserMenu({ initialUser }: UserMenuProps) {
   if (!initialUser) {
     return (
       <div className="flex items-center gap-2">
-        <Link
+        <AccountLink
           href="/login"
           className={buttonVariants({
             className: "atlas-account atlas-login",
             size: "sm",
           })}
-          aria-current={accountCurrent}
         >
           <LogIn className="h-4 w-4" aria-hidden="true" />
           <span>Войти</span>
-        </Link>
+        </AccountLink>
       </div>
     );
   }
 
   return (
     <div className="flex items-center gap-2">
-      <Link
+      <AccountLink
         href="/login"
-        aria-current={accountCurrent}
         className="atlas-account hidden items-center gap-2 border py-1 pr-1 pl-3 text-left transition-colors sm:flex"
       >
         <span className="flex flex-col">
@@ -75,7 +83,7 @@ export function UserMenu({ initialUser }: UserMenuProps) {
           <ShieldCheck className="h-3 w-3" />
           {initialUser.organization}
         </Badge>
-      </Link>
+      </AccountLink>
       <Button
         type="button"
         variant="ghost"

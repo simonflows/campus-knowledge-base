@@ -15,7 +15,7 @@ export default async function FactCheckPage() {
     getCanonicalKnowledgeCards().catch(() => null),
     getSessionUser(),
   ]);
-  if (!cards) return <StorageUnavailable title="Проверка текста" />;
+  if (!cards) return <StorageUnavailable title="Проверка фактов" />;
   return (
     <FactCheckWorkspace
       cardsCount={cards.length}

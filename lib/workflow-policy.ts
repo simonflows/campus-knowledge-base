@@ -53,6 +53,10 @@ export function applyWorkflowMutation(user: SessionUser, record: WorkflowRecord,
   } else {
     if (next.kind !== "dispute") throw new WorkflowError("Это действие относится к разбору источников");
     if (record.responsibleId !== user.id && user.role !== "admin") throw new WorkflowError("Решение фиксирует ответственный", 403);
+    if (input.action === "resolve" && next.status !== "open")
+      throw new WorkflowError("Чтобы изменить решение, сначала откройте разбор повторно", 409);
+    if (input.action === "reopen" && next.status !== "resolved")
+      throw new WorkflowError("Разбор уже открыт", 409);
     next = { ...next, status: input.action === "resolve" ? "resolved" : "open", decision: input.action === "resolve" ? input.decision : null };
   }
   return { ...next, version: record.version + 1,

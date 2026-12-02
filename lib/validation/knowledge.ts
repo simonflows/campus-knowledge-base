@@ -147,7 +147,16 @@ const laboratoryCardSchema = baseCardSchema.extend({
   confirmedIndicators: textList,
 });
 
-const campusMetricSchema = z.object({
+const metricBasisSchema = z.object({
+  format: z.enum(["pdf", "web"]).optional(),
+  url: evidenceUrlSchema,
+  locator: z.string().trim().max(200).optional(),
+}).refine((basis) => (basis.format !== "pdf" && !/\.pdf(?:[?#]|$)/iu.test(basis.url)) || Boolean(basis.locator), {
+  path: ["locator"], message: "Укажите страницу или пункт PDF-документа",
+});
+
+export const campusMetricSchema = z.object({
+  basis: metricBasisSchema.optional(),
   label: text,
   value: text,
   note: text,

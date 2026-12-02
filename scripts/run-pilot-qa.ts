@@ -149,14 +149,17 @@ async function main() {
       const project = knowledgeSeedCards.find(card => card.id === "project-susu-digital-twin")!;
       await ownerFormPage.goto(base + "/knowledge?card=" + project.id);
       await ownerFormPage.getByRole("button", { name: "Редактировать карточку", exact: true }).click();
+      const ownerForm = ownerFormPage.getByRole("form", { name: "Редактирование официальной карточки", exact: true });
+      await ownerForm.getByRole("link", { name: "Ответственные и папка", exact: true }).click();
+      await ownerForm.getByText("Персональный доступ к правке", { exact: true }).click();
       const designatedOwner = people.account("demo-owner-susu");
-      await ownerFormPage.getByLabel("Персональный доступ к правке").selectOption(designatedOwner.id);
+      await ownerForm.getByLabel("Аккаунты сотрудников", { exact: true }).selectOption(designatedOwner.id);
       const [update] = await Promise.all([
         ownerFormPage.waitForResponse(response =>
           response.request().method() === "PUT" &&
           new URL(response.url()).pathname === "/api/knowledge/cards/" + project.id
         ),
-        ownerFormPage.getByRole("button", { name: "Сохранить изменения", exact: true }).click(),
+        ownerForm.getByRole("button", { name: "Сохранить изменения", exact: true }).click(),
       ]);
       assert.equal(update.status(), 200);
       const submitted = update.request().postDataJSON() as { owners: string[]; ownerIds: string[] };

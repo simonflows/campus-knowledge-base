@@ -1,0 +1,151 @@
+:root {
+  --workspace-paper: #fbfafc;
+  --workspace-surface: rgb(255 255 255 / 84%);
+  --workspace-ink: #251c39;
+  --workspace-muted-ink: #5c506e;
+  --workspace-indigo: #4b3184;
+  --workspace-lavender: #eee8f8;
+  --workspace-line: #d7cde5;
+  --workspace-field-line: #a398b9;
+  --workspace-focus: #694ca3;
+  --workspace-panel-radius: 1.125rem;
+  --workspace-control-radius: 0.6875rem;
+  --workspace-gradient: linear-gradient(118deg, #f8f2fc 0%, #eee9fb 54%, #e0e1fc 100%);
+  --workspace-shadow: 0 6px 24px rgb(52 31 90 / 5%);
+}
+
+body:has(#main-content > :is(.campus-workspace:not(.desk-access), .data-workspace)) {
+  background-color: var(--workspace-paper);
+}
+
+#main-content:has(> :is(.campus-workspace:not(.desk-access), .data-workspace)) {
+  background:
+    radial-gradient(ellipse at 86% 0%, #e9e3fa 0%, transparent 42rem),
+    var(--workspace-paper);
+}
+
+:is(.campus-workspace:not(.desk-access), .data-workspace, .canon-workspace-popover) {
+  --background: var(--workspace-paper);
+  --foreground: var(--workspace-ink);
+  --card: var(--workspace-surface);
+  --card-foreground: var(--workspace-ink);
+  --popover: #fffcff;
+  --popover-foreground: var(--workspace-ink);
+  --primary: var(--workspace-indigo);
+  --secondary: var(--workspace-lavender);
+  --secondary-foreground: var(--workspace-indigo);
+  --muted: #f0ecf6;
+  --muted-foreground: var(--workspace-muted-ink);
+  --accent: #e9e1f7;
+  --accent-foreground: var(--workspace-indigo);
+  --border: var(--workspace-line);
+  --input: var(--workspace-field-line);
+  --ring: var(--workspace-focus);
+  --radius: var(--workspace-control-radius);
+}
+
+:is(.campus-workspace:not(.desk-access), .data-workspace) {
+  color: var(--foreground);
+}
+
+.campus-workspace:not(.desk-access) {
+  --desk-blue: var(--workspace-indigo);
+  --desk-line: var(--workspace-line);
+  --desk-soft: var(--workspace-lavender);
+}
+
+.workspace-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-block-size: 2.75rem;
+  max-inline-size: 100%;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--workspace-field-line);
+  border-radius: var(--workspace-control-radius);
+  background: var(--workspace-surface);
+  color: var(--workspace-indigo);
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color var(--m-press) ease, border-color var(--m-press) ease;
+}
+
+.workspace-action svg {
+  flex: none;
+}
+
+.workspace-action:is(:hover, :focus-visible) {
+  border-color: var(--workspace-focus);
+  background: var(--workspace-lavender);
+}
+
+.workspace-action:focus-visible {
+  outline: 2px solid var(--workspace-focus);
+  outline-offset: 3px;
+}
+
+:is(.campus-workspace:not(.desk-access), .data-workspace) :is(.desk-panel, [data-slot="card"]) {
+  border-radius: var(--workspace-panel-radius);
+  box-shadow: var(--workspace-shadow);
+}
+
+:is(.campus-workspace:not(.desk-access), .data-workspace, .canon-workspace-popover)
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):not([aria-invalid="true"]) {
+  border-color: var(--input);
+  border-radius: var(--workspace-control-radius);
+}
+
+:is(.campus-workspace:not(.desk-access), .data-workspace, .canon-workspace-popover)
+  :is([data-slot="button"], [data-slot="select-trigger"]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.campus-workspace:not(.desk-access) .desk-nav {
+  width: fit-content;
+  max-width: 100%;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--workspace-line);
+  border-radius: 0.875rem;
+  background: var(--workspace-surface);
+}
+
+.campus-workspace:not(.desk-access) .desk-nav button {
+  margin-bottom: 0;
+  padding-inline: 0.75rem;
+  border-bottom: 0;
+  border-radius: var(--workspace-control-radius);
+}
+
+.campus-workspace:not(.desk-access) .desk-nav button::after {
+  display: none;
+}
+
+.campus-workspace:not(.desk-access) .desk-mail-filter {
+  margin: 0.75rem;
+}
+
+.campus-workspace:not(.desk-access) .desk-nav button[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.campus-workspace:not(.desk-access) :is(.desk-thread, .desk-draft-row)[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+:is(.campus-workspace:not(.desk-access), .data-workspace) [data-slot="skeleton"] {
+  background-color: var(--workspace-lavender);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-spinner {
+    animation: none;
+  }
+}
+
+html[data-motion="off"] :is([data-slot="skeleton"], .workspace-spinner) {
+  animation: none;
+}

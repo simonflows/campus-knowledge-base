@@ -16,13 +16,13 @@ export default async function RequestsPage({
   let available = false;
   if (canUseStaffWorkflow(user)) {
     const mode = await getStorageMode();
-    if (mode === "read-only") return <StorageUnavailable title="Межвузовские запросы" />;
+    if (mode === "read-only") return <StorageUnavailable title="Запросы вузам" />;
     if (mode === "dynamodb") {
       try {
         items = await listInformationRequests(user);
         available = true;
       } catch {
-        return <StorageUnavailable title="Межвузовские запросы" />;
+        return <StorageUnavailable title="Запросы вузам" />;
       }
     }
   }

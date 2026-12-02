@@ -105,6 +105,15 @@ test("feature, input, quota and cancellation gates run before calling the search
   assert.deepEqual(canceled.calls, []);
 });
 
+test("a blank optional search key still uses the explicitly enabled metadata identity", async () => {
+  const fx = createFixture({
+    env: { ...env, CAMPUS_WEB_SEARCH_API_KEY: " ", CAMPUS_WEB_SEARCH_USE_METADATA: "true" },
+    getMetadataToken: async () => "fixture-token",
+  });
+  assert.equal((await fx.answer(input())).status, "ready");
+  assert.equal(new Headers(fx.calls[0].settings?.headers).get("Authorization"), "Bearer fixture-token");
+});
+
 test("only safe used sources count and empty or invalid provider data fails without exposing it", async () => {
   for (const invalid of [
     {},

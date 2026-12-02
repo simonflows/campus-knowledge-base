@@ -5,11 +5,9 @@ import {
   useWorkspaceMode,
   useWorkspaceRequest,
 } from "@/components/demo/workspace-transport";
-import {
-  MastheadCount,
-  WorkspaceMasthead,
-} from "@/components/workspace-masthead";
+import { WorkspaceMasthead } from "@/components/workspace-masthead";
 import { AnimatedNumber } from "@/components/motion/animated-number";
+import { useWorkspaceViewMotion } from "@/components/motion/use-workspace-view-motion";
 import { AiActivity } from "@/components/ui/ai-activity";
 import { StrategyAnalytics } from "@/components/analytics/strategy-analytics";
 
@@ -553,6 +551,8 @@ export function AnalyticsWorkspace({
   const [query, setQuery] = useState("");
   const [report, setReport] = useState<AnalyticsResponse | null>(null);
   const [view, setView] = useState<ViewMode>("table");
+  const reportView = useRef<HTMLDivElement>(null);
+  useWorkspaceViewMotion(reportView, view);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [aiEnabled, setAiEnabled] = useState(true);
@@ -671,6 +671,14 @@ export function AnalyticsWorkspace({
         icon={BarChart3}
         title="Сводная аналитика"
         description="Собирайте отчёты по отраслям, вузам и партнёрам. Из каждой строки можно открыть утверждённую карточку-источник."
+        metrics={[
+          {
+            count: cardsCount,
+            singular: "карточка в базе",
+            few: "карточки в базе",
+            label: "карточек в базе",
+          },
+        ]}
         note={
           !dbAvailable && (
             <Badge variant="outline" className="bg-amber-100 text-amber-900">
@@ -678,15 +686,12 @@ export function AnalyticsWorkspace({
             </Badge>
           )
         }
-      >
-        <MastheadCount count={cardsCount} label="карточек в базе" />
-      </WorkspaceMasthead>
-
-      {distributionAvailable && !demo && <div className="mb-4">
-        <Link href="/analytics?tab=distribution" className={buttonVariants({ variant: "outline" })}>
-          <Compass data-icon="inline-start" aria-hidden="true" /> Где рассказать
-        </Link>
-      </div>}
+        action={distributionAvailable && !demo && (
+          <Link href="/analytics?tab=distribution" className="workspace-action">
+            <Compass size={17} aria-hidden="true" /> Где рассказать
+          </Link>
+        )}
+      />
 
       {!demo && <StrategyAnalytics />}
 
@@ -888,7 +893,7 @@ export function AnalyticsWorkspace({
                   </div>
                 </div>
               </CardHeader>
-              <CardContent className="min-w-0">
+              <CardContent ref={reportView} className="min-w-0">
                 {view === "table" ? (
                   <>
                     <div className="hidden md:block">

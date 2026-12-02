@@ -48,6 +48,11 @@ test("the assistant opens, shows a fresh reply and closes with motion", async ()
       name: "Открыть помощник Канона",
     });
     const popup = page.getByRole("dialog", { name: assistantName });
+    const geometry = await launcher.evaluate((element) => {
+      const { width, right, bottom } = element.getBoundingClientRect();
+      return { fixed: getComputedStyle(element).position === "fixed", width, insetX: innerWidth - right, insetY: innerHeight - bottom };
+    });
+    assert.ok(geometry.fixed && geometry.width < 220 && geometry.insetX > 0 && geometry.insetX < 48 && geometry.insetY > 0 && geometry.insetY < 48);
     await launcher.click({ trial: true });
     await launcher.focus();
     await page.keyboard.press("Enter");
@@ -173,6 +178,12 @@ test("reduced motion keeps the mobile dialog still and closing cancels a pending
     const composer = popup.getByRole("textbox", {
       name: "Вопрос помощнику Канона",
     });
+    await composer.fill("У каких университетов\nесть совместные проекты?");
+    const textBox = await composer.boundingBox();
+    const sendBox = await popup.getByRole("button", { name: "Отправить вопрос" }).boundingBox();
+    assert.ok(textBox && sendBox);
+    assert.ok(Math.abs((textBox.y + textBox.height / 2) - (sendBox.y + sendBox.height / 2)) <= 1,
+      "The send button stays centered alongside a multiline question");
     await composer.fill("Вопрос до закрытия помощника");
     await composer.press("Enter");
     await popup
