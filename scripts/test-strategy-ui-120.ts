@@ -241,7 +241,7 @@ export async function runStrategyUi(page: Page, base: string) {
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
         );
-        return document.documentElement.scrollWidth;
+        return window.document.documentElement.scrollWidth;
       });
       assert.equal(
         scrollWidth <= width + 1,
