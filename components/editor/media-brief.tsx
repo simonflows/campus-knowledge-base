@@ -8,12 +8,19 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { ArrowLeft, ArrowUpRight, Search } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  ChevronDown,
+  Search,
+  Sparkles,
+} from "lucide-react";
 import { AppLink } from "@/components/navigation/workspace-navigation";
 import { useWorkspaceRequest } from "@/components/demo/workspace-transport";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { AiActivity } from "@/components/ui/ai-activity";
+import { MediaLoading } from "./media-loading";
 import type {
   EditorRunDto,
   EditorSourceSummary,
@@ -48,12 +55,16 @@ function Sources({
   preselected,
   onSelect,
   onManualSelect,
+  onLinked,
   selected,
+  open,
 }: {
   preselected?: SourceLink;
   selected: EditorSourceSummary[];
+  open: boolean;
   onSelect: Dispatch<SetStateAction<EditorSourceSummary[]>>;
   onManualSelect: () => void;
+  onLinked: (status: "ready" | "unavailable") => void;
 }) {
   const request = useWorkspaceRequest();
   const [queryInput, setQueryInput] = useState("");
@@ -61,7 +72,6 @@ function Sources({
   const [options, setOptions] = useState<EditorSourceSummary[]>();
   const [issue, setIssue] = useState("");
   const [retry, setRetry] = useState(0);
-  const [linked, setLinked] = useState<EditorSourceSummary | null>();
   const handledLink = useRef(false);
   const searchId = useId();
   const card = preselected?.card;
@@ -81,7 +91,7 @@ function Sources({
         if (controller.signal.aborted) return;
         handledLink.current = true;
         const [linkedSource] = sources;
-        setLinked(linkedSource ?? null);
+        onLinked(linkedSource ? "ready" : "unavailable");
         if (linkedSource)
           onSelect((current) =>
             current.some((source) => source.cardId === linkedSource.cardId) ||
@@ -91,12 +101,13 @@ function Sources({
           );
       })
       .catch(() => {
-        if (!controller.signal.aborted) setLinked(null);
+        if (!controller.signal.aborted) onLinked("unavailable");
       });
     return () => controller.abort();
-  }, [card, version, request, onSelect]);
+  }, [card, version, request, onLinked, onSelect]);
 
   useEffect(() => {
+    if (!open) return;
     const controller = new AbortController();
     void mediaRequest<{ sources: EditorSourceSummary[] }>(
       request,
@@ -114,7 +125,7 @@ function Sources({
         }
       });
     return () => controller.abort();
-  }, [query, retry, request]);
+  }, [open, query, retry, request]);
 
   const choices = [
     ...selected,
@@ -129,8 +140,7 @@ function Sources({
     setRetry((value) => value + 1);
   };
   return (
-    <fieldset className={styles.sourceFieldset}>
-      <legend>Источники из справочника</legend>
+    <fieldset className={styles.sourceFieldset} aria-label="Выбор источников">
       <div className={styles.field}>
         <label htmlFor={searchId} className="text-sm font-semibold">
           Поиск источника
@@ -162,17 +172,13 @@ function Sources({
       <p className={styles.note} aria-live="polite">
         {selected.length
           ? `Выбрано источников: ${selected.length} из 6`
-          : "Добавьте источник из базы знаний"}
+          : "Добавьте источник из справочника"}
       </p>
-      {card && linked === null && (
-        <p className={styles.note} role="status">
-          Редакция из ссылки недоступна для подготовки материала. Выберите
-          действующий источник.
-        </p>
-      )}
-      {options === undefined && (
-        <Skeleton className="h-14 w-full" aria-label="Загружаем источники" />
-      )}
+      <MediaLoading
+        pending={options === undefined}
+        label="Загружаем источники"
+        className="h-14 w-full"
+      />
       {issue ? (
         <div className={styles.actions}>
           <p role="status">{issue}</p>
@@ -245,6 +251,7 @@ export function MediaBrief({
   resume,
   onRunId,
   onActive,
+  onDirty,
 }: {
   type: MaterialType;
   source?: SourceLink;
@@ -252,11 +259,16 @@ export function MediaBrief({
   approvedBlock?: ApprovedBlock;
   authorized: boolean;
   onBack: (filled: boolean) => void;
-  onManual: (material: Material, sources: EditorSourceSummary[]) => void;
+  onManual: (
+    material: Material,
+    sources: EditorSourceSummary[],
+    notes?: string
+  ) => void;
   onGenerated: (generated: GeneratedMaterial) => void;
   resume?: EditorRunDto;
   onRunId: (id: string) => void;
   onActive: (active: boolean) => void;
+  onDirty: (dirty: boolean) => void;
 }) {
   const request = useWorkspaceRequest();
   const options = mediaOption(type);
@@ -269,6 +281,11 @@ export function MediaBrief({
   const [sourcesEdited, setSourcesEdited] = useState(false);
   const [ownMaterial, setOwnMaterial] = useState("");
   const [allowModel, setAllowModel] = useState(false);
+  const [cloudOpen, setCloudOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [linkedSource, setLinkedSource] = useState<
+    "loading" | "ready" | "unavailable"
+  >(source && authorized ? "loading" : "ready");
   const [run, setRun] = useState(resume);
   const [submittedForm, setSubmittedForm] = useState<string>();
   const [suspended, setSuspended] = useState(Boolean(resume));
@@ -277,6 +294,8 @@ export function MediaBrief({
   const [recoverRunId, setRecoverRunId] = useState<string>();
   const keys = useRef<OperationKeys>(new Map());
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const cloudId = useId();
+  const consentDetailId = useId();
   const runPath = "/api/editor/agent/runs";
   const active = run?.state === "pending" || run?.state === "running";
   const localAvailable = type === "brief" || type === "gaps";
@@ -316,6 +335,16 @@ export function MediaBrief({
     formEdited
   );
   const startAgain = Boolean(run && !active && !retryable && !retryOriginal);
+  const manualAvailable = !workingMaterial && !approvedBlock;
+  const keepsManualText =
+    type === "post" || type === "explain" || type === "brief";
+  const usesContext = Boolean(
+    workingMaterial || topic.trim() || ownMaterial.trim() || retryOriginal
+  );
+  const loadingSource = linkedSource === "loading";
+  const editingLocked = active || pendingAction || loadingSource;
+
+  useEffect(() => onDirty(formEdited), [formEdited, onDirty]);
 
   useEffect(() => {
     onActive(active || pendingAction);
@@ -431,7 +460,7 @@ export function MediaBrief({
       !workingMaterial &&
       !approvedBlock
     ) {
-      setIssue("Добавьте источник из базы знаний или опишите тему");
+      setIssue("Добавьте источник из справочника или опишите тему");
       return;
     }
     if (type === "explain" && !audience.trim()) {
@@ -523,32 +552,20 @@ export function MediaBrief({
   };
 
   return (
-    <div className={styles.panel}>
+    <div className={`${styles.panel} ${styles.section}`}>
       <Button
         type="button"
         variant="ghost"
         size="sm"
         className={styles.back}
-        onClick={() =>
-          onBack(
-            Boolean(
-              topic.trim() ||
-              audience.trim() ||
-              channel.trim() ||
-              ownMaterial.trim() ||
-              active
-            )
-          )
-        }
+        onClick={() => onBack(formEdited)}
       >
-        <ArrowLeft aria-hidden="true" /> К выбору задачи
+        <ArrowLeft aria-hidden="true" />
+        {workingMaterial ? "К черновику" : "К выбору задачи"}
       </Button>
       <h2 tabIndex={-1} ref={titleRef}>
         {options.title}
       </h2>
-      <p className={styles.note}>
-        Выберите источники и укажите, для кого готовите материал.
-      </p>
       {workingMaterial && (
         <p className={styles.note}>
           В работе — сохранённая редакция {workingMaterial.revision} личного
@@ -568,93 +585,130 @@ export function MediaBrief({
         </p>
       )}
       <div className={styles.stack}>
-        <TextField
-          label="Тема"
-          value={topic}
-          onChange={setTopic}
-          maxLength={240}
-        />
-        <TextField
-          label="Аудитория"
-          value={audience}
-          onChange={setAudience}
-          maxLength={240}
-        />
-        {type === "post" && (
-          <div className={styles.pair}>
+        <div
+          className={
+            type === "post" || type === "explain" ? styles.pair : undefined
+          }
+        >
+          <TextField
+            label="Тема"
+            value={topic}
+            onChange={setTopic}
+            maxLength={240}
+          />
+          {type === "post" && (
             <TextField
               label="Площадка"
               value={channel}
               onChange={setChannel}
               maxLength={240}
             />
-            <label className={styles.field}>
-              <span>Длина поста</span>
-              <select
-                value={length}
-                onChange={(event) => setLength(event.target.value)}
-              >
-                <option>Короткий</option>
-                <option>Средний</option>
-                <option>Подробный</option>
-              </select>
-            </label>
-          </div>
+          )}
+          {type === "explain" && (
+            <TextField
+              label="Аудитория"
+              value={audience}
+              onChange={setAudience}
+              maxLength={240}
+            />
+          )}
+        </div>
+        <div className={styles.disclosures}>
+          {authorized && (
+            <details
+              className={styles.disclosure}
+              onToggle={(event) => setSourcesOpen(event.currentTarget.open)}
+            >
+              <summary>
+                <span>Источники из справочника</span>
+                {loadingSource && <small>Загрузка…</small>}
+                {selected.length > 0 && <small>{selected.length} из 6</small>}
+                <ChevronDown size={16} aria-hidden="true" />
+              </summary>
+              <Sources
+                preselected={source}
+                selected={selected}
+                open={sourcesOpen}
+                onSelect={setSelected}
+                onLinked={setLinkedSource}
+                onManualSelect={() => setSourcesEdited(true)}
+              />
+            </details>
+          )}
+          <details className={styles.disclosure}>
+            <summary>
+              <span>Свой текст или вводные</span>
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <div className={styles.disclosureBody}>
+              <TextField
+                label="Свой материал или вводные"
+                value={ownMaterial}
+                onChange={setOwnMaterial}
+                hideLabel
+                long
+                maxLength={2700}
+              />
+              {manualAvailable && !keepsManualText && (
+                <p className={styles.note}>
+                  При ручной работе вводные останутся подсказкой на экране. В
+                  черновике сохраняются заполненные поля формата.
+                </p>
+              )}
+            </div>
+          </details>
+          {type !== "explain" && (
+            <details className={styles.disclosure}>
+              <summary>
+                <span>Параметры материала</span>
+                <ChevronDown size={16} aria-hidden="true" />
+              </summary>
+              <div className={`${styles.disclosureBody} ${styles.pair}`}>
+                <TextField
+                  label="Аудитория"
+                  value={audience}
+                  onChange={setAudience}
+                  maxLength={240}
+                />
+                {type === "post" && (
+                  <label className={styles.field}>
+                    <span>Длина поста</span>
+                    <select
+                      aria-label="Длина поста"
+                      value={length}
+                      onChange={(event) => setLength(event.target.value)}
+                    >
+                      <option>Короткий</option>
+                      <option>Средний</option>
+                      <option>Подробный</option>
+                    </select>
+                  </label>
+                )}
+                {(type === "video_script" || type === "speech") && (
+                  <SecondsField
+                    label="Длительность, с"
+                    value={seconds}
+                    onChange={setSeconds}
+                  />
+                )}
+              </div>
+            </details>
+          )}
+        </div>
+        {linkedSource === "unavailable" && (
+          <p className={styles.note} role="status">
+            Редакция из ссылки недоступна. Выберите действующий источник из
+            справочника.
+          </p>
         )}
-        {(type === "video_script" || type === "speech") && (
-          <SecondsField
-            label="Длительность, с"
-            value={seconds}
-            onChange={setSeconds}
-          />
-        )}
-        {authorized && (
-          <Sources
-            preselected={source}
-            selected={selected}
-            onSelect={setSelected}
-            onManualSelect={() => setSourcesEdited(true)}
-          />
-        )}
-        <TextField
-          label="Свой материал или вводные"
-          value={ownMaterial}
-          onChange={setOwnMaterial}
-          long
-          maxLength={2700}
-        />
         {authorized ? (
           <>
-            <label className={styles.consent}>
-              <input
-                type="checkbox"
-                checked={allowModel}
-                onChange={(event) => setAllowModel(event.target.checked)}
-              />
-              <span>
-                Разрешаю передать параметры задачи и утверждённые сведения в
-                Yandex AI Studio
-              </span>
-            </label>
             <div className={styles.actions}>
-              <Button
-                type="button"
-                disabled={active || pendingAction || !allowModel}
-                onClick={() => void submit("model")}
-              >
-                {retryOriginal
-                  ? "Повторить исходный запуск"
-                  : retryable
-                    ? "Повторить"
-                    : startAgain
-                      ? "Начать новый запуск"
-                      : "Подготовить черновик"}
-              </Button>
               {localAvailable && (
                 <Button
                   type="button"
-                  variant="outline"
-                  disabled={active || pendingAction}
+                  variant={cloudOpen ? "outline" : "default"}
+                  disabled={editingLocked}
                   onClick={() => void submit("local")}
                 >
                   {retryOriginal
@@ -664,11 +718,22 @@ export function MediaBrief({
                       : "Собрать по источникам"}
                 </Button>
               )}
-              {!workingMaterial && !approvedBlock && (
+              <Button
+                type="button"
+                variant={localAvailable || cloudOpen ? "outline" : "default"}
+                disabled={active || pendingAction}
+                aria-controls={cloudId}
+                aria-expanded={cloudOpen}
+                onClick={() => setCloudOpen((open) => !open)}
+              >
+                <Sparkles aria-hidden="true" />
+                Подготовить с ИИ
+              </Button>
+              {manualAvailable && (
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={active || pendingAction}
+                  disabled={editingLocked}
                   onClick={() => {
                     const material = newMaterial(
                       type,
@@ -681,12 +746,56 @@ export function MediaBrief({
                       material.data.text = content;
                     if (material.type === "brief")
                       material.data.summary = content;
-                    onManual(material, selected);
+                    onManual(
+                      material,
+                      selected,
+                      keepsManualText ? undefined : content
+                    );
                   }}
                 >
                   Написать вручную
                 </Button>
               )}
+            </div>
+            <div
+              id={cloudId}
+              hidden={!cloudOpen}
+              className={`${styles.cloud} ${styles.section}`}
+            >
+              <label className={styles.consent}>
+                <input
+                  type="checkbox"
+                  checked={allowModel}
+                  aria-describedby={usesContext ? consentDetailId : undefined}
+                  onChange={(event) => setAllowModel(event.target.checked)}
+                />
+                <span>
+                  Разрешаю передать параметры задачи и утверждённые сведения
+                  {workingMaterial && ", а также данные о редакции черновика"} в
+                  Yandex AI Studio
+                </span>
+              </label>
+              {usesContext && (
+                <p id={consentDetailId} className={styles.note}>
+                  Канон подбирает источники по теме и вводным
+                  {workingMaterial &&
+                    ", а также по тексту сохранённого черновика"}
+                  .
+                </p>
+              )}
+              <Button
+                type="button"
+                disabled={editingLocked || !allowModel}
+                onClick={() => void submit("model")}
+              >
+                {retryOriginal
+                  ? "Повторить исходный запуск"
+                  : retryable
+                    ? "Повторить"
+                    : startAgain
+                      ? "Начать новый запуск"
+                      : "Подготовить черновик"}
+              </Button>
             </div>
           </>
         ) : (
@@ -697,13 +806,19 @@ export function MediaBrief({
             </Button>
           </div>
         )}
+        <AiActivity
+          label={
+            active && !suspended
+              ? "Готовим черновик"
+              : pendingAction
+                ? "Обновляем запуск"
+                : null
+          }
+          detail={active && !suspended ? run.stageLabel : undefined}
+        />
         {active && (
           <div className={styles.actions}>
-            <p role="status">
-              {suspended
-                ? "Открыт сохранённый запуск."
-                : `Готовим черновик… ${run.stageLabel}`}
-            </p>
+            {suspended && <p role="status">Открыт сохранённый запуск.</p>}
             {suspended && (
               <Button type="button" onClick={() => setSuspended(false)}>
                 Продолжить подготовку

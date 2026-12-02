@@ -398,7 +398,7 @@ export function ArticleLibrary({
                 onClick={handleClearDemoArticles}
               >
                 {isClearingDemo ? (
-                  <Loader2 className="size-3.5 animate-spin" />
+                  <Loader2 className="size-3.5 workspace-spinner motion-safe:animate-spin" aria-hidden="true" />
                 ) : (
                   <Trash2 className="size-3.5 text-muted-foreground" />
                 )}
@@ -598,7 +598,7 @@ export function ArticleLibrary({
                             onClick={() => handleDeleteArticle(article.id)}
                           >
                             {deletingId === article.id ? (
-                              <Loader2 className="size-3.5 animate-spin" />
+                              <Loader2 className="size-3.5 workspace-spinner motion-safe:animate-spin" aria-hidden="true" />
                             ) : (
                               "Удалить?"
                             )}
@@ -787,7 +787,7 @@ export function ArticleLibrary({
                         className="gap-1.5"
                       >
                         {isSavingEdit ? (
-                          <Loader2 className="size-4 animate-spin" />
+                          <Loader2 className="size-4 workspace-spinner motion-safe:animate-spin" aria-hidden="true" />
                         ) : (
                           <Save className="size-4" />
                         )}

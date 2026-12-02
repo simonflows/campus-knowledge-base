@@ -137,7 +137,7 @@ if (process.argv[1]?.endsWith("test-strategy-ui-120.ts")) {
     );
     assert.match(html, /Нет подтверждённых данных/);
     assert.match(html, /0 шт\./);
-    assert.match(html, /На подтверждении/);
+    assert.match(html, /На согласовании/);
   });
 
   test("partial measurements require explicit completion or clear and exponent values round-trip", () => {

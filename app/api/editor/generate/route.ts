@@ -248,12 +248,12 @@ export async function POST(request: NextRequest) {
   });
   const selectedProvider =
     metricCards || demoLoginEnabled() ? "canonical" : provider;
-  let execution: AiExecutionResult;
-  if (
+  const usesRemoteProvider =
     selectedProvider !== "canonical" &&
     selectedProvider !== "alibaba" &&
-    isYandexAiConfigured()
-  ) {
+    isYandexAiConfigured();
+  let execution: AiExecutionResult;
+  if (usesRemoteProvider) {
     const limited = await runLimitedAi(request, user.id, (signal) =>
       runWithAiProvider(messages, selectedProvider, {
         signal,
@@ -280,7 +280,7 @@ export async function POST(request: NextRequest) {
       signal: request.signal,
     });
   if (
-    execution.text ||
+    usesRemoteProvider ||
     referenceChunks.length ||
     selectedCards.some(
       (card) =>

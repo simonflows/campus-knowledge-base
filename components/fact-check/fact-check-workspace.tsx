@@ -1,8 +1,6 @@
 "use client";
-import {
-  MastheadCount,
-  WorkspaceMasthead,
-} from "@/components/workspace-masthead";
+import { WorkspaceMasthead } from "@/components/workspace-masthead";
+import { useWorkspaceViewMotion } from "@/components/motion/use-workspace-view-motion";
 
 import {
   useEffect,
@@ -402,6 +400,8 @@ export function FactCheckWorkspace({
   const [isRewriting, setIsRewriting] = useState(false);
   const [rewritingWithAi, setRewritingWithAi] = useState(false);
   const [filter, setFilter] = useState<LevelFilter>("all");
+  const findingsView = useRef<HTMLDivElement>(null);
+  useWorkspaceViewMotion(findingsView, filter);
   const [showAllFindings, setShowAllFindings] = useState(false);
   const [showAllRewriteFindings, setShowAllRewriteFindings] = useState(false);
   const [aiEnabled, setAiEnabled] = useState(true);
@@ -756,6 +756,8 @@ export function FactCheckWorkspace({
     toast.success("Файл чистовика сохранён (.md)");
   };
 
+  const isAnalyzing = isChecking || isRewriting;
+
   return (
     <div className="atlas-wrap data-workspace data-fact">
       <WorkspaceMasthead
@@ -763,9 +765,15 @@ export function FactCheckWorkspace({
         icon={ShieldCheck}
         title="Проверка фактов"
         description="Сверьте черновик с официальными карточками и получите замечания со ссылками на источники."
-      >
-        <MastheadCount count={cardsCount} label="карточек в базе" />
-      </WorkspaceMasthead>
+        metrics={[
+          {
+            count: cardsCount,
+            singular: "карточка в справочнике",
+            few: "карточки в справочнике",
+            label: "карточек в справочнике",
+          },
+        ]}
+      />
 
       <div className="data-fact-grid">
         <Card className="data-draft-card">
@@ -914,20 +922,21 @@ export function FactCheckWorkspace({
               )}
             </div>
 
-            {(isChecking || isRewriting) && (
-              <div className="flex flex-wrap items-center gap-2">
-                <AiActivity
-                  className="flex-1"
-                  label={isRewriting
-                    ? rewritingWithAi ? "Готовим правки с ИИ" : "Переписываем по утверждённым карточкам"
-                    : progress?.stage === "verify" ? "Этап 2 из 2. Сверяем факты с источниками"
-                    : progress?.stage === "extract" ? "Этап 1 из 2. Разбираем текст"
-                    : "Проверяем факты в тексте"}
-                  detail={progress ? `Обработано ${progress.completed} из ${progress.total} групп.`
-                    : isChecking && aiEnabled && flashAssistAvailable && workspaceMode !== "demo"
-                      ? "Проверяем текст целиком. Длинная статья может занять до трёх минут."
-                      : undefined}
-                />
+            <div className={isAnalyzing ? "flex flex-wrap items-center gap-2" : "contents"}>
+              <AiActivity
+                className="flex-1"
+                label={!isAnalyzing ? null
+                  : isRewriting
+                  ? rewritingWithAi ? "Готовим правки с ИИ" : "Переписываем по утверждённым карточкам"
+                  : progress?.stage === "verify" ? "Этап 2 из 2. Сверяем факты с источниками"
+                  : progress?.stage === "extract" ? "Этап 1 из 2. Разбираем текст"
+                  : "Проверяем факты в тексте"}
+                detail={progress ? `Обработано ${progress.completed} из ${progress.total} групп.`
+                  : isChecking && aiEnabled && flashAssistAvailable && workspaceMode !== "demo"
+                    ? "Проверяем текст целиком. Длинная статья может занять до трёх минут."
+                    : undefined}
+              />
+              {isAnalyzing && (
                 <Button
                   type="button"
                   variant="outline"
@@ -939,8 +948,8 @@ export function FactCheckWorkspace({
                 >
                   Остановить
                 </Button>
-              </div>
-            )}
+              )}
+            </div>
             {error ? (
               <Alert variant="destructive">
                 <TriangleAlert className="size-4" />
@@ -1431,7 +1440,7 @@ export function FactCheckWorkspace({
             <CheckpointChips summaries={result.checkpoints} />
 
             {visibleFindings.length > 0 ? (
-              <div className="space-y-3">
+              <div ref={findingsView} className="space-y-3">
                 {displayedFindings.map((finding, index) => (
                   <FindingCard
                     key={finding.id}
@@ -1474,7 +1483,7 @@ export function FactCheckWorkspace({
                   )}
               </div>
             ) : (
-              <Empty className="border">
+              <Empty ref={findingsView} className="border">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
                     <Sparkles className="size-4" />

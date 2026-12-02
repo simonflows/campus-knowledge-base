@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { contourPeriodMs, contourRidges, paintContours } from "./ural-contours";
+import {
+  contourPeriodMs,
+  contourRidges,
+  paintContours,
+} from "./ural-contours";
 import styles from "./ural-topography.module.css";
 
 const maxPixelRatio = 1.5;
@@ -10,6 +14,7 @@ const frameIntervalMs = 1000 / 60;
 
 export function UralTopography() {
   const fieldRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const field = fieldRef.current;
     if (!field) return;
@@ -106,7 +111,7 @@ export function UralTopography() {
       previousFrame = null;
     }
 
-    function syncMotion() {
+    const syncMotion = () => {
       const disabled = motionDisabled();
       if (disabled !== reduced) {
         reduced = disabled;
@@ -117,7 +122,7 @@ export function UralTopography() {
       } else if (frame === null) {
         frame = requestAnimationFrame(draw);
       }
-    }
+    };
 
     const visibility =
       typeof IntersectionObserver === "function"

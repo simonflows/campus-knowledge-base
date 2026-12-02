@@ -97,11 +97,12 @@ export function HomeSearchInput({
         : !services.length && !cards.length
           ? "По этому запросу ничего не найдено."
           : "";
+  const searchLabel = "Поиск по сайту";
 
   return (
     <div className="campus-home-search">
       <label className="atlas-search-label" htmlFor="home-search">
-        Поиск по всему сайту
+        {searchLabel}
       </label>
       <Autocomplete.Root
         value={value}
@@ -140,7 +141,7 @@ export function HomeSearchInput({
             maxLength={1000}
             autoComplete="off"
             enterKeyHint="search"
-            placeholder="Поиск по кампусу"
+            placeholder={searchLabel}
             onFocus={() => setOpen(true)}
           />
           <Button type="submit">

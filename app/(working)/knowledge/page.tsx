@@ -74,7 +74,7 @@ export default async function KnowledgePage({
         : undefined
     ),
   ]);
-  if (!data) return <StorageUnavailable title="База знаний" />;
+  if (!data) return <StorageUnavailable title="Справочник" />;
   const [allCards, types, mode] = data;
   const cards = decorateStrategyVisibleCards(
     allCards,
@@ -113,7 +113,8 @@ export default async function KnowledgePage({
         </div>
       ) : null}
       <KnowledgeBase
-        key={JSON.stringify(params)}
+        key={JSON.stringify([approvedOnly, user?.id, user?.role, user?.universityId])}
+        initialNavigationKey={JSON.stringify(params)}
         initialQuery={params.q ?? ""}
         initialCards={
           approvedOnly

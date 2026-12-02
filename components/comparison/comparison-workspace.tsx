@@ -1,8 +1,9 @@
 "use client";
+import { useWorkspaceViewMotion } from "@/components/motion/use-workspace-view-motion";
 import { WorkspaceMasthead } from "@/components/workspace-masthead";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -130,6 +131,8 @@ export function ComparisonWorkspace({
   canRunLive: boolean;
 }) {
   const [activeTab, setActiveTab] = useState<TabId>("architecture");
+  const activePanel = useRef<HTMLDivElement>(null);
+  useWorkspaceViewMotion(activePanel, activeTab);
   const [isRunning, setIsRunning] = useState(false);
   const [benchmark, setBenchmark] = useState<BenchmarkResponse | null>(null);
 
@@ -268,6 +271,7 @@ export function ComparisonWorkspace({
       </div>
 
       <div
+        ref={activePanel}
         id="comparison-panel"
         role="tabpanel"
         aria-labelledby={`tab-${activeTab}`}

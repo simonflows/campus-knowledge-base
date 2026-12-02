@@ -46,7 +46,7 @@ const quickActions: QuickAction[] = [
     href: "/editor",
   },
   {
-    title: "База знаний",
+    title: "Справочник",
     tag: "Карточки",
     description:
       "Папки 7 вузов, совместные проекты и конструктор пользовательских типов.",

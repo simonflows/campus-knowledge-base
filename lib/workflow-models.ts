@@ -30,9 +30,13 @@ async function rawRecord(id: string): Promise<WorkflowRecord | null> {
 function readable(user: SessionUser, record: WorkflowRecord | null): asserts record is WorkflowRecord {
   if (!record || !canReadWorkflow(user, record)) throw new WorkflowError("Запись не найдена", 404);
 }
+async function readableCard(user: SessionUser, id: string) {
+  const card = await getKnowledgeCardById(id);
+  return card && (canSeeCard(user, card) || getApprovedVersion(card)) ? card : null;
+}
 async function sourceFor(user: SessionUser, source: SourceVersionReference, captureBaseline = false) {
-  const card = await getKnowledgeCardById(source.cardId);
-  if (!card || (!canSeeCard(user, card) && !getApprovedVersion(card))) throw new WorkflowError("Источник недоступен", 404);
+  const card = await readableCard(user, source.cardId);
+  if (!card) throw new WorkflowError("Источник недоступен", 404);
   let version = await getApprovedCardVersion(source.versionId);
   const approved = getApprovedVersion(card);
   if (!version && captureBaseline && approved && getCardVersionId(approved) === source.versionId)
@@ -51,7 +55,10 @@ async function optional<T>(read: () => Promise<T>): Promise<T | null> {
   }
 }
 async function present(user: SessionUser, record: WorkflowRecord): Promise<WorkflowPresentation> {
-  if (record.kind !== "package") return { record, sourceDetails: [], materialDetails: [] };
+  if (record.kind === "dispute") {
+    const linked = record.cardId ? await readableCard(user, record.cardId) : null;
+    return { record: { ...record, cardId: linked?.id ?? null }, sourceDetails: [], materialDetails: [] };
+  }
   const sources = await Promise.all(record.sources.map(source => optional(() => sourceFor(user, source))));
   const materials = await Promise.all(record.documentIds.map(id => optional(() => materialFor(user, id))));
   const sourceDetails = sources.filter((row): row is NonNullable<typeof row> => row !== null);
@@ -84,8 +91,7 @@ export async function createWorkflowRecord(user: SessionUser, input: CreateWorkf
     for (const source of record.sources) await sourceFor(user, source, true);
     for (const id of record.documentIds) await materialFor(user, id);
   } else if (record.cardId) {
-    const card = await getKnowledgeCardById(record.cardId);
-    if (!card || !canSeeCard(user, card)) throw new WorkflowError("Карточка недоступна", 404);
+    if (!(await readableCard(user, record.cardId))) throw new WorkflowError("Карточка недоступна", 404);
   }
   try {
     await docClient.send(new TransactWriteCommand({ TransactItems: [

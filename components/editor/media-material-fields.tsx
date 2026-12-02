@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,14 +14,18 @@ export function TextField({
   onChange,
   long,
   maxLength,
+  hideLabel,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   long?: boolean;
   maxLength?: number;
+  hideLabel?: boolean;
 }) {
+  const id = useId();
   const field = {
+    id,
     value,
     maxLength,
     onChange: (
@@ -29,10 +33,12 @@ export function TextField({
     ) => onChange(event.target.value),
   };
   return (
-    <label className={styles.field}>
-      <span>{label}</span>
+    <div className={styles.field}>
+      <label htmlFor={id} className={hideLabel ? "sr-only" : undefined}>
+        {label}
+      </label>
       {long ? <Textarea {...field} rows={4} /> : <Input {...field} />}
-    </label>
+    </div>
   );
 }
 

@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Upload } from "lucide-react";
+import { WorkspaceMasthead } from "@/components/workspace-masthead";
 import { redirect } from "next/navigation";
 import { ImportWorkspace } from "@/components/knowledge/import-workspace";
 import { StorageUnavailable } from "@/components/storage-unavailable";
@@ -30,15 +32,16 @@ export default async function KnowledgeImportPage({
   if (!user) redirect("/login");
   if (!canUseEditorImport(user)) {
     return (
-      <main className="atlas-wrap mx-auto w-full py-12">
-        <h1 className="font-heading text-3xl font-semibold">Импорт из файла</h1>
-        <p className="mt-4">
-          Импорт доступен сотрудникам с правом создавать карточки.
-        </p>
-        <Link className="mt-4 inline-block underline" href="/knowledge">
-          Вернуться в базу знаний
-        </Link>
-      </main>
+      <div className="atlas-wrap mx-auto w-full py-12">
+        <WorkspaceMasthead
+          id="knowledge-import-title"
+          title="Импорт из файла"
+          icon={Upload}
+          description="Импорт доступен сотрудникам с правом создавать карточки."
+        >
+          <Link href="/knowledge">Вернуться в справочник</Link>
+        </WorkspaceMasthead>
+      </div>
     );
   }
   if (!editorWorkspaceWriteEnabled() || (await getStorageMode()) !== "dynamodb")

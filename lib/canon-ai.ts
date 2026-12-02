@@ -1153,6 +1153,7 @@ export async function answerCanonChat({ request, accountId, question, cards, his
   if (!accountId) return localChat(question, cards, sources, "local", history);
 
   const matching = new Set(matchingChatCards(cards, query, question).map(card => card.id));
+  const relevantSources = sources.filter(source => matching.has(source.cardId));
   const intent = chatFieldIntent(question, query);
   function isRelevant(citation: CanonCitation) {
     const source = sources.find(item => item.id === citation.sourceId);
@@ -1161,13 +1162,13 @@ export async function answerCanonChat({ request, accountId, question, cards, his
       (intent !== "location" || source !== undefined &&
         supportsAssistantPlacement(source, { field: citation.field, text: citation.quote }, assistantQuestion(question), query));
   }
-  const summaryOptions = sources.filter(source => matching.has(source.cardId)).flatMap(source => source.facts.flatMap(fact => {
+  const summaryOptions = relevantSources.flatMap(source => source.facts.flatMap(fact => {
     const reference = { sourceId: source.id, factId: fact.id };
     const citation = resolveCanonReference(reference, [source]);
     const text = citation && isRelevant(citation) && assistantFactSummary(citation);
     return text ? [{ ...reference, text }] : [];
   })).slice(0, 24);
-  const payload = JSON.stringify({ question, resolvedQuery: query, history: history.slice(-4), sources, summaryOptions,
+  const payload = JSON.stringify({ question, resolvedQuery: query, history: history.slice(-4), sources: relevantSources, summaryOptions,
     services: Object.keys(services),
   });
   if (payload.length > 70000 || question.length > 2000) return localChat(question, cards, sources, "too-long", history);

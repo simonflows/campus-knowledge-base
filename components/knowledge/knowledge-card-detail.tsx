@@ -8,7 +8,8 @@ import { AppLink, WorkspaceExternalLink } from "@/components/navigation/workspac
 
 import { useWorkspaceRequest } from "@/components/demo/workspace-transport";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { CampusMetricBasis } from "./campus-metric-basis";
 import { getFolderDisplayPath } from "./folder-labels";
 import {
   AlertTriangle,
@@ -45,7 +46,7 @@ import { DiskSyncPanel } from "@/components/disk-sync/disk-sync-panel";
 import { KnowledgeCardAccessPanel } from "@/components/knowledge/knowledge-card-access-panel";
 import { KnowledgeUsagePanel } from "./knowledge-usage-panel";
 import { StrategyCardView } from "./strategy-views";
-import { canUseStaffWorkflow, type SessionUser } from "@/lib/auth";
+import { canEditCard, canUseStaffWorkflow, type SessionUser } from "@/lib/auth";
 import {
   cardStatusLabels,
   customFieldTypeLabels,
@@ -274,6 +275,7 @@ export function KnowledgeCardDetail({
 }: KnowledgeCardDetailProps) {
   const workspaceRequest = useWorkspaceRequest();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const focusDeleteOnReturn = useRef(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const joint = isJointProject(card);
   const status = getCardStatus(card);
@@ -288,6 +290,7 @@ export function KnowledgeCardDetail({
       : null;
   const strategyType =
     card.type === "custom" && isManagedStrategyType(card.customTypeId);
+  const toolbarLinkClass = cn(buttonVariants({ variant: "outline", size: "sm" }), "gap-1.5 text-xs");
 
   const handleCopyMarkdown = async () => {
     try {
@@ -344,7 +347,7 @@ export function KnowledgeCardDetail({
   };
 
   return (
-    <div className="animate-in fade-in slide-in-from-bottom-2 space-y-5 duration-300">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button
           variant="ghost"
@@ -358,15 +361,23 @@ export function KnowledgeCardDetail({
 
         <div className="flex flex-wrap items-center gap-2">
           {canUseStaffWorkflow(currentUser) && !readOnlyVersion && status === "approved" && (
-            <AppLink className={buttonVariants({ variant: "outline" })}
-              href={distributionHref({ kind: "card", id: card.id })}>
-              <Compass data-icon="inline-start" aria-hidden="true" /> Где рассказать
+            <AppLink
+              href={distributionHref({ kind: "card", id: card.id })}
+              data-slot="button"
+              className={toolbarLinkClass}
+            >
+              <Compass data-icon="inline-start" aria-hidden="true" />
+              Где рассказать
             </AppLink>
           )}
           {mediaEnabled && !readOnlyVersion && status === "approved" && (
-            <AppLink className={buttonVariants({ variant: "outline" })}
-              href={`/editor?${new URLSearchParams({ source: card.id })}`}>
-              <FilePenLine aria-hidden="true" /> Подготовить материал
+            <AppLink
+              href={`/editor?${new URLSearchParams({ source: card.id })}`}
+              data-slot="button"
+              className={toolbarLinkClass}
+            >
+              <FilePenLine data-icon="inline-start" aria-hidden="true" />
+              Подготовить материал
             </AppLink>
           )}
           <Button
@@ -412,7 +423,11 @@ export function KnowledgeCardDetail({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => setConfirmDelete(false)}
+                  autoFocus
+                  onClick={() => {
+                    focusDeleteOnReturn.current = true;
+                    setConfirmDelete(false);
+                  }}
                   disabled={isDeleting}
                   className="h-9 text-xs"
                 >
@@ -424,6 +439,12 @@ export function KnowledgeCardDetail({
                 type="button"
                 variant="outline"
                 size="sm"
+                ref={(button) => {
+                  if (button && focusDeleteOnReturn.current) {
+                    focusDeleteOnReturn.current = false;
+                    button.focus();
+                  }
+                }}
                 onClick={() => setConfirmDelete(true)}
                 className="h-9 gap-1.5 border-destructive/30 text-xs text-destructive hover:bg-destructive/10"
               >
@@ -530,7 +551,7 @@ export function KnowledgeCardDetail({
             />
           )}
 
-          {readOnlyVersion ? null : (
+          {!readOnlyVersion && canEditCard(currentUser, card) ? (
             <DiskSyncPanel<KnowledgeCard>
               diskSync={card.diskSync}
               retryEndpoint={`/api/knowledge/cards/${card.id}/sync`}
@@ -538,7 +559,7 @@ export function KnowledgeCardDetail({
               entityLabel="карточка"
               onSynced={onCardUpdated}
             />
-          )}
+          ) : null}
           {additionalSections}
           {canUseStaffWorkflow(currentUser) ? (
             <KnowledgeUsagePanel key={card.id} cardId={card.id} />
@@ -787,6 +808,7 @@ export function KnowledgeCardDetail({
                     <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                       {metric.note}
                     </p>
+                    <CampusMetricBasis metric={metric} />
                   </div>
                 ))}
               </div>

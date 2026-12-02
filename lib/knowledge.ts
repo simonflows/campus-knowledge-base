@@ -54,7 +54,7 @@ export const UNIVERSITY_SUBFOLDERS = [
   {
     key: "products",
     diskName: "Продукты_и_проекты",
-    name: "Продукты и проекты",
+    name: "Проекты и продукты",
     description: "Продукты, разработки и проекты вуза",
   },
   {
@@ -243,7 +243,7 @@ export type CardStatus = (typeof CARD_STATUSES)[number];
 
 export const cardStatusLabels: Record<CardStatus, string> = {
   approved: "Утверждена",
-  pending: "На подтверждении",
+  pending: "На согласовании",
   rejected: "Отклонена",
 };
 
@@ -365,6 +365,7 @@ export type LaboratoryCard = KnowledgeCardBase & {
 };
 
 export type CampusMetric = {
+  basis?: { url: string; locator?: string; format?: "pdf" | "web" };
   label: string;
   value: string;
   note: string;

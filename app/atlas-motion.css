@@ -197,26 +197,6 @@ html:not([data-motion="off"]) .atlas-scene {
   animation: atlas-hero-rise 210ms cubic-bezier(0.23, 1, 0.32, 1) 120ms backwards;
 }
 
-/* Микроанимации фирменного знака CampusMark */
-.atlas-mark-svg,
-.atlas-mark-peaks,
-.atlas-mark-wave {
-  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 280ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .brand:hover .atlas-mark-svg {
-    transform: scale(1.04);
-  }
-  .brand:hover .atlas-mark-peaks {
-    transform: translateY(-1.2px);
-    filter: drop-shadow(0 2px 4px rgba(246, 162, 115, 0.35));
-  }
-  .brand:hover .atlas-mark-wave {
-    transform: translateY(0.8px);
-  }
-}
-
 /* Микроанимации иконок инструментов, карточек и стрелок */
 .atlas-tool-icon,
 .atlas-tool-icon svg,
@@ -334,25 +314,6 @@ html:not([data-motion="off"]) .atlas-scene {
 .atlas-metric-card .atlas-metric-note {
   margin-top: auto;
   padding-top: 6px;
-}
-
-.atlas-metric-note summary svg {
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.atlas-metric-note details[open] p {
-  animation: atlas-fade-soft 240ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@keyframes atlas-fade-soft {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 /* --------------------------------------------------------------------------
@@ -656,5 +617,55 @@ html[data-motion="off"] .atlas-scene {
 @media (forced-colors: active) {
   .atlas-ambient-bg {
     display: none;
+  }
+}
+
+.canon-brand-mark use {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.canon-brand-mark use:nth-child(1) { --mark-motion: translate(-1.6px, 2px); }
+.canon-brand-mark use:nth-child(2) { --mark-motion: translateY(-1px) rotate(-5deg); }
+.canon-brand-mark use:nth-child(3) {
+  --mark-motion: translate(1px, 1px) rotate(12deg);
+  transform-origin: 12% 18%;
+}
+
+@keyframes canon-mark-flex {
+  0%, 100% { transform: none; }
+  42% { transform: var(--mark-motion); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) a:focus-visible .canon-brand-mark use {
+    animation: canon-mark-flex 560ms cubic-bezier(.36, 0, .24, 1) both;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) a:hover .canon-brand-mark use {
+    animation: canon-mark-flex 560ms cubic-bezier(.36, 0, .24, 1) both;
+  }
+}
+
+/* Native summaries preserve keyboard, search and assistive-technology behavior. */
+@supports (interpolate-size: allow-keywords) and selector(details::details-content) {
+  @media screen and (prefers-reduced-motion: no-preference) {
+    html:not([data-motion="off"]) details::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      opacity: 0;
+      transition:
+        block-size 220ms var(--m-ease),
+        opacity 180ms ease,
+        content-visibility 220ms allow-discrete;
+    }
+
+    html:not([data-motion="off"]) details[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+    }
   }
 }

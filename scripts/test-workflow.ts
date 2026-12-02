@@ -67,6 +67,14 @@ test("only the responsible person records a conflict decision, without changing 
     decision: "Документы относятся к разному составу объектов; без нового паспорта цифру не утверждаем." });
   assert.throws(() => applyWorkflowMutation(author, conflict, decision, people), error => error instanceof Error && "status" in error && error.status === 403);
   const resolved = applyWorkflowMutation(responsible, conflict, decision, people);
+  assert.deepEqual(applyWorkflowMutation(responsible, resolved, decision, people), resolved);
+  const reopen = workflowMutationSchema.parse({ action: "reopen", operationId: "5a897b55-a250-4e4c-97aa-e241ea8c2b84", version: 2,
+    reason: "Получен дополнительный документ от владельца." });
+  const conflictStatus = (error: unknown) => error instanceof Error && "status" in error && error.status === 409;
+  assert.throws(() => applyWorkflowMutation(responsible, resolved, { ...decision, operationId: crypto.randomUUID(), version: 2 }, people), conflictStatus);
+  assert.throws(() => applyWorkflowMutation(responsible, conflict, { ...reopen, version: 1 }, people), conflictStatus);
+  const reopened = applyWorkflowMutation(responsible, resolved, reopen, people);
+  assert.ok(reopened.kind === "dispute" && reopened.status === "open" && reopened.decision === null);
   assert.equal(resolved.kind, "dispute");
   if (resolved.kind === "dispute") {
     assert.equal(resolved.status, "resolved");

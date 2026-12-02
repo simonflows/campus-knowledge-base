@@ -52,7 +52,7 @@
   white-space: nowrap;
   line-height: 1;
 }
-.atlas-brand > svg {
+.atlas-brand > .canon-brand-mark {
   width: 40px;
   height: 40px;
   flex-shrink: 0;
@@ -75,10 +75,7 @@
 .atlas-header .atlas-brand small {
   color: #c2cfdf;
 }
-.atlas-header .atlas-brand > svg {
-  border-radius: 9px;
-  outline: 1px solid #74849b57;
-}
+
 .atlas-nav {
   position: relative;
   isolation: isolate;
@@ -270,10 +267,7 @@
 .atlas-copyright {
   color: #bbcbd1;
 }
-.atlas-footer .atlas-brand > svg {
-  outline: 1px solid #557381;
-  border-radius: 9px;
-}
+
 .atlas-footer-grid {
   padding-block: 58px 40px;
   display: grid;
@@ -342,7 +336,7 @@
 body:has(.atlas-hero) {
   background: var(--background);
 }
-body:has(.atlas-hero) :is(.atlas-mode, .atlas-hero) {
+body:has(.atlas-hero) :is(.atlas-mode, .atlas-hero:not(.canon-home-hero)) {
   width: calc(100% - 2 * var(--cover-margin));
   margin-inline: auto;
 }
@@ -622,8 +616,7 @@ body:has(.atlas-hero) .atlas-mode {
   margin-top: 22px;
 }
 .atlas-tools p,
-.atlas-source-note,
-.atlas-metric-note p {
+.atlas-source-note {
   font-size: 14px;
   line-height: 1.6;
   color: var(--muted-foreground);
@@ -663,19 +656,6 @@ body:has(.atlas-hero) .atlas-mode {
   line-height: 1.17;
   letter-spacing: -0.045em;
   margin-block: 9px 12px;
-}
-.atlas-metric-note summary {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  width: fit-content;
-  cursor: pointer;
-  font-size: 13px;
-  min-height: 44px;
-  color: var(--primary);
-}
-.atlas-metric-note details[open] svg {
-  transform: rotate(180deg);
 }
 .atlas-university-list {
   display: grid;
@@ -746,7 +726,7 @@ body:has(.atlas-hero) .atlas-footer {
   .atlas-brand {
     gap: 8px;
   }
-  .atlas-brand > svg {
+  .atlas-brand > .canon-brand-mark {
     width: 34px;
     height: 34px;
   }

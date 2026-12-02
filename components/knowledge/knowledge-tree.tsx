@@ -42,6 +42,16 @@ export function KnowledgeTree({
         .map((node) => node.id)
     );
   });
+  const [lastSelectedFolder, setLastSelectedFolder] = useState(selectedFolderId);
+  if (lastSelectedFolder !== selectedFolderId) {
+    setLastSelectedFolder(selectedFolderId);
+    const branches = new Set(
+      [...collapsed].filter(
+        (id) => selectedFolderId !== id && !selectedFolderId.startsWith(`${id}/`)
+      )
+    );
+    if (branches.size !== collapsed.size) setCollapsed(branches);
+  }
 
   const counts = useMemo(() => {
     const result = new Map<string, number>();
@@ -70,7 +80,7 @@ export function KnowledgeTree({
         <div
           data-selected={isSelected}
           className={cn(
-            "data-tree-row group flex items-center gap-1 rounded-lg pr-1 transition-colors",
+            "data-tree-row flex items-center gap-1 rounded-lg transition-colors",
             isSelected ? "bg-primary/10" : "hover:bg-muted/60"
           )}
         >
@@ -113,7 +123,6 @@ export function KnowledgeTree({
               }
               onSelect(node.id);
             }}
-            style={{ paddingLeft: `${Math.min(depth, 3) * 10}px` }}
             className={cn(
               "flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 text-left text-[13px] leading-tight outline-none focus-visible:ring-2 focus-visible:ring-primary lg:min-h-8",
               isSelected
@@ -144,7 +153,7 @@ export function KnowledgeTree({
         </div>
 
         {hasChildren && isExpanded ? (
-          <ul className="mt-0.5 space-y-0.5 border-l border-border/60 pl-1">
+          <ul className="data-tree-branch mt-0.5 space-y-0.5">
             {node.children?.map((child) => renderNode(child, depth + 1))}
           </ul>
         ) : null}
@@ -153,10 +162,10 @@ export function KnowledgeTree({
   };
 
   return (
-    <nav aria-label="Дерево базы знаний">
+    <nav aria-label="Разделы справочника">
       <div className="mb-2 flex items-center gap-2 px-2 text-xs font-semibold text-muted-foreground">
         <FolderOpen className="h-3.5 w-3.5" />
-        Папки базы
+        Разделы справочника
       </div>
       <ul className="space-y-1">{tree.map((node) => renderNode(node, 0))}</ul>
     </nav>

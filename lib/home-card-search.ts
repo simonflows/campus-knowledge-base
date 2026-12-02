@@ -5,7 +5,7 @@ import {
   getCardTypeLabel,
   type KnowledgeCard,
 } from "./knowledge";
-import { getSearchFragment, searchKnowledgeCards } from "./knowledge-search";
+import { getSearchFragment, matchesAlternativeName, searchKnowledgeCards } from "./knowledge-search";
 
 export function findHomeCards(
   cards: KnowledgeCard[],
@@ -17,13 +17,13 @@ export function findHomeCards(
     const approved = getApprovedVersion(card);
     return approved && canSeeCard(user, approved) ? [approved] : [];
   });
-  return searchKnowledgeCards(approvedCards, query)
+  return searchKnowledgeCards(approvedCards, query, true)
     .slice(0, 5)
     .map((card) => {
       const fragment = getSearchFragment(card, query);
       return {
         title: card.title,
-        detail: fragment === card.title ? getCardTypeLabel(card) : fragment,
+        detail: matchesAlternativeName(card, query) ? "Найдено по альтернативному названию" : fragment === card.title ? getCardTypeLabel(card) : fragment,
         href: `/knowledge?card=${encodeURIComponent(card.id)}&version=approved`,
       };
     });

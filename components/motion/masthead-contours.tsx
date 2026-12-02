@@ -34,6 +34,7 @@ export function MastheadContours({
       context!.clearRect(0, 0, width, height);
       const centerX = width * (dark ? 0.68 : 0.67);
       const centerY = height * (dark ? 0.12 : 1);
+      const onDark = dark || root.classList.contains("dark");
       const maxRadius = Math.hypot(width, height) * 1.25;
       for (
         let radius = 38, index = 0;
@@ -44,7 +45,7 @@ export function MastheadContours({
         const x = centerX + Math.sin(phase) * 9;
         const y = centerY + Math.cos(phase * 0.9) * 7;
         const rx = radius + Math.sin(phase + 1) * 5;
-        const ry = radius * 0.46 + Math.cos(phase) * 3;
+        const ry = radius * (dark ? 0.46 : 0.74) + Math.cos(phase) * 3;
         context!.beginPath();
         context!.ellipse(
           x,
@@ -55,14 +56,9 @@ export function MastheadContours({
           0,
           Math.PI * 2
         );
-        context!.strokeStyle =
-          index === 8
-            ? dark
-              ? "#f59a6880"
-              : "#ba895242"
-            : dark
-              ? "#87cbeb38"
-              : "#44768a26";
+        context!.strokeStyle = onDark
+          ? (index === 8 ? "#cbc6f345" : "#c2baf229")
+          : (index === 8 ? "#745a962c" : "#776b9121");
         context!.lineWidth = index === 8 ? 1.2 : 1;
         context!.stroke();
       }
@@ -120,7 +116,7 @@ export function MastheadContours({
     sizing.observe(field);
     motion.observe(root, {
       attributes: true,
-      attributeFilter: ["data-motion"],
+      attributeFilter: ["data-motion", "class"],
     });
     function mediaChanged(event: MediaQueryListEvent) {
       reduced = event.matches;

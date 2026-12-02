@@ -75,12 +75,12 @@ export function listImportPlacements(
   if (user.role !== "chkk") {
     add("project", folderIds.joint, "Совместные проекты");
     if (user.role === "rio" || user.role === "admin")
-      add("project", folderIds.rioProjects, "Проекты РИОН");
+      add("project", folderIds.rioProjects, "Проекты АНО «РИОН»");
     for (const { id, shortName } of availableUniversities) {
       add(
         "project",
         folderIds.subfolder(id, "products"),
-        shortName + " · Продукты и проекты"
+        shortName + " · Проекты и продукты"
       );
       if (user.role === "rio") continue;
       add(

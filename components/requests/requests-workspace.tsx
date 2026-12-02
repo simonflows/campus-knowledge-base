@@ -4,6 +4,7 @@ import { WorkspaceExternalLink } from "@/components/navigation/workspace-navigat
 
 import { useWorkspaceRequest } from "@/components/demo/workspace-transport";
 import { WorkspaceMasthead } from "@/components/workspace-masthead";
+import { useWorkspaceViewMotion } from "@/components/motion/use-workspace-view-motion";
 import { RequestFollowup } from "./request-followup";
 import { useEffect, useRef, useState } from "react";
 import { AppLink as Link, useWorkspaceNavigation } from "@/components/navigation/workspace-navigation";
@@ -278,6 +279,7 @@ export function RequestsWorkspace({
   const [refreshing, setRefreshing] = useState(false);
   const detailPane = useRef<HTMLElement>(null);
   const listPane = useRef<HTMLElement>(null);
+  const threadsView = useRef<HTMLDivElement>(null);
   const operation = useRef<string | null>(null);
   const refreshRequest = useRef<AbortController | null>(null);
   useEffect(() => () => refreshRequest.current?.abort(), []);
@@ -382,6 +384,12 @@ export function RequestsWorkspace({
       : undefined;
   const unavailable = selection.exact && !selected;
 
+  useWorkspaceViewMotion(threadsView, filter);
+  useWorkspaceViewMotion(
+    detailPane,
+    JSON.stringify([mobileOpen, composing, selected?.id])
+  );
+
   const returnToList = () => {
     setMobileOpen(false);
     if (unavailable) {
@@ -404,7 +412,7 @@ export function RequestsWorkspace({
       <WorkspaceMasthead
         id="requests-title"
         icon={Inbox}
-        title="Входящие запросы"
+        title="Запросы вузам"
         description="Запрашивайте данные у вузов. Переписку видят автор, вуз-получатель и координатор."
       >
         {allowed ? (
@@ -412,7 +420,7 @@ export function RequestsWorkspace({
             <Plus data-icon="inline-start" /> Новый запрос
           </Button>
         ) : (
-          <Link href="/login" className="desk-text-link">
+          <Link href="/login">
             Войти для доступа <ArrowRight size={16} aria-hidden="true" />
           </Link>
         )}
@@ -423,7 +431,7 @@ export function RequestsWorkspace({
             <LockKeyhole />
           </span>
           <div>
-            <h2>{incomingLink ? "Запрос недоступен" : "Переписка вузов"}</h2>
+            <h2>{incomingLink ? "Запрос недоступен" : "Доступ к переписке"}</h2>
             <p className="desk-footnote">
               Войдите под рабочим аккаунтом, чтобы отправлять запросы и читать
               ответы.
@@ -448,12 +456,13 @@ export function RequestsWorkspace({
               <Button
                 variant="ghost"
                 size="icon"
-                aria-label="Обновить"
+                aria-label="Обновить запросы"
                 disabled={refreshing}
                 onClick={() => void refresh()}
               >
                 <RefreshCw
-                  className={refreshing ? "animate-spin" : undefined}
+                  aria-hidden="true"
+                  className={refreshing ? "workspace-spinner motion-safe:animate-spin" : undefined}
                 />
               </Button>
             </div>
@@ -476,7 +485,15 @@ export function RequestsWorkspace({
                 </button>
               ))}
             </div>
-            <div aria-live="polite" className="desk-threads">
+            <span className="sr-only" role="status" aria-atomic="true">
+              {refreshing ? "Обновляем список запросов" : ""}
+            </span>
+            <div
+              ref={threadsView}
+              aria-live="polite"
+              aria-busy={refreshing}
+              className="desk-threads"
+            >
               {visibleItems.length ? (
                 <ul>
                   {visibleItems.map((item) => (
@@ -546,7 +563,7 @@ export function RequestsWorkspace({
                     факта требуется подтверждение.
                   </p>
                 </div>
-                <form onSubmit={send} className="desk-message-body">
+                <form onSubmit={send} className="desk-message-body" aria-busy={busy}>
                   <Field>
                     <FieldLabel htmlFor="request-recipient">
                       Вуз-получатель
@@ -610,7 +627,7 @@ export function RequestsWorkspace({
                         <Link
                           href={`/knowledge?card=${encodeURIComponent(initialCardId)}`}
                         >
-                          карточкой базы знаний
+                          карточкой справочника
                         </Link>
                         .
                       </FieldDescription>
@@ -630,6 +647,9 @@ export function RequestsWorkspace({
                     </p>
                   ) : null}
                 </form>
+                <span className="sr-only" role="status" aria-atomic="true">
+                  {busy ? "Отправляем запрос вузу" : ""}
+                </span>
               </div>
             ) : unavailable ? (
               <div className="desk-workspace-empty desk-mail-placeholder">

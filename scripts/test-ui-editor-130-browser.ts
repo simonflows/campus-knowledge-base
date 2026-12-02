@@ -4,6 +4,18 @@ import { chromium } from "playwright-core";
 
 const origin = process.env.CAMPUS_QA_ORIGIN || "http://localhost:8080";
 
+function luminance(color: string) {
+  const channels = color
+    .match(/\d+(?:\.\d+)?/g)
+    ?.slice(0, 3)
+    .map((value) => {
+      const sRgb = Number(value) / 255;
+      return sRgb <= 0.04045 ? sRgb / 12.92 : ((sRgb + 0.055) / 1.055) ** 2.4;
+    });
+  if (channels?.length !== 3) throw new Error(`Unknown color: ${color}`);
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
 test(
   "the public directory and editor fit four viewport widths and support keyboard task selection",
   {
@@ -16,8 +28,8 @@ test(
     try {
       const page = await browser.newPage({ reducedMotion: "reduce" });
       for (const [width, columns] of [
-        [320, 1],
-        [390, 1],
+        [320, 2],
+        [390, 2],
         [768, 2],
         [1440, 4],
       ] as const) {
@@ -26,21 +38,58 @@ test(
         await page
           .getByRole("heading", { name: /Справочник кампуса/ })
           .waitFor();
-        await page.waitForFunction((wanted) => {
-          const scene = document.querySelector(".atlas-scene");
-          const hero = document.querySelector(".atlas-hero");
-        const lead = document.querySelector(".atlas-lead");
-          return (
-            scene &&
-            hero &&
-          lead &&
-            getComputedStyle(scene).gridTemplateColumns.split(" ").length ===
-              wanted &&
-          getComputedStyle(hero).backgroundColor === "rgb(229, 238, 243)" &&
-          getComputedStyle(scene).backgroundColor === "rgba(0, 0, 0, 0)" &&
-          getComputedStyle(lead).color === "rgb(81, 101, 117)"
-          );
-        }, columns);
+        const shortcuts = page.getByRole("navigation", {
+          name: "Разделы справочника",
+        });
+        assert.equal(await shortcuts.getByRole("link").count(), 4);
+        assert.equal(
+          await shortcuts
+            .getByRole("list")
+            .evaluate(
+              (list) =>
+                getComputedStyle(list).gridTemplateColumns.split(" ").length
+            ),
+          columns
+        );
+        const hero = page.getByRole("region", { name: /Справочник кампуса/ });
+        assert.equal(await hero.evaluate(section => getComputedStyle(section).backgroundImage), "none");
+        const iconRadii = await shortcuts.locator(".canon-home-shortcut-icon").evaluateAll(
+          icons => icons.map(icon => getComputedStyle(icon).borderRadius)
+        );
+        assert.equal(iconRadii.length, 4);
+        assert.equal(new Set(iconRadii).size, 1);
+        assert.equal(await page.locator(".atlas-metric-card details").count(), 0);
+        await hero
+          .getByText("Единый ИИ-агент для медиакоманд", { exact: true })
+          .waitFor();
+        const search = hero.getByRole("combobox", { name: "Поиск по сайту" });
+        await search.waitFor();
+        assert.equal(
+          await search.getAttribute("placeholder"),
+          "Поиск по сайту"
+        );
+        const searchButton = hero.getByRole("button", { name: "Найти" });
+        const colors = await searchButton.evaluate((button) => {
+          const { backgroundColor, color } = getComputedStyle(button);
+          return { backgroundColor, color };
+        });
+        const foreground = luminance(colors.color);
+        const background = luminance(colors.backgroundColor);
+        const contrast =
+          (Math.max(foreground, background) + 0.05) /
+          (Math.min(foreground, background) + 0.05);
+        assert.ok(
+          contrast >= 4.5,
+          `Search button text contrast: ${contrast.toFixed(2)}`
+        );
+        if (width === 1440) {
+          await search.fill("Запросы вузам");
+          await page
+            .getByRole("option", { name: "Запросы вузам", exact: true })
+            .waitFor();
+          await page.keyboard.press("Escape");
+          assert.equal(await search.getAttribute("aria-expanded"), "false");
+        }
         const contour = page.locator("[data-home-topography] canvas").first();
         await page.waitForFunction(() => {
           const canvas = document.querySelector<HTMLCanvasElement>(
@@ -131,9 +180,18 @@ test(
           ),
           true
         );
+        for (const title of ["Статья", "Сценарий ролика"]) {
+          assert.equal(
+            await page.getByRole("button", { name: new RegExp(title) }).count(),
+            1
+          );
+        }
+        const interviews = page.getByRole("button", {
+          name: /Подготовить вопросы для интервью/,
+        });
+        assert.equal(await interviews.isVisible(), false);
+        await page.getByText("Другие форматы", { exact: true }).click();
         for (const title of [
-          "Статья",
-          "Сценарий ролика",
           "Собрать справку",
           "Подготовить вопросы для интервью",
           "Сделать тезисы для выступления",

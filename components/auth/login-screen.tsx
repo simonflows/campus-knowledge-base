@@ -283,7 +283,7 @@ export function LoginScreen({
                   <select
                     id="demo-role"
                     value={activeRole}
-                    disabled={!!busyId}
+                    disabled={!hydrated || !!busyId}
                     onChange={(event) => {
                       setActiveRole(event.target.value as Role);
                       setPinForAdmin("");

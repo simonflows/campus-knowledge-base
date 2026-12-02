@@ -107,7 +107,7 @@ export function createWebChat({ env, fetcher, budget, getMetadataToken, now = Da
 
   return async function answerWebChat({ request, accountId, question }: WebSearchInput): Promise<WebSearchAnswer> {
     const folderId = env.CAMPUS_WEB_SEARCH_FOLDER_ID?.trim() || env.YANDEX_AI_STUDIO_FOLDER_ID?.trim();
-    const apiKey = env.CAMPUS_WEB_SEARCH_API_KEY?.trim();
+    const apiKey = env.CAMPUS_WEB_SEARCH_API_KEY?.trim() || undefined;
     const metadata = env.CAMPUS_WEB_SEARCH_USE_METADATA === "true";
     if (env.CAMPUS_WEB_SEARCH_ENABLED !== "true" || !folderId || folderId.length > 50 || (!apiKey && !metadata))
       return result("unavailable", "Внешний поиск сейчас недоступен.");

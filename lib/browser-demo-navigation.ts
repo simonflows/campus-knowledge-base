@@ -7,6 +7,7 @@ const sections = new Set([
   "/requests",
   "/work",
   "/login",
+  "/versions",
 ]);
 const origin = "https://browser-demo.invalid";
 

@@ -33,6 +33,22 @@ test("training example is derived from current approved fields and uses the ordi
   }
 });
 
+test("the demonstration corpus supplies a multi-paragraph exercise with verified sources", () => {
+  const example = buildApprovedFactExample(knowledgeSeedCards, getCardVersionId);
+  assert.ok(example);
+  assert.ok(example.text.split("\n\n").length >= 4);
+  const checked = checkFactText(example.text, knowledgeSeedCards);
+  assert.ok(checked.summary.green >= 4);
+  assert.equal(checked.summary.yellow + checked.summary.red, 0);
+  const sources = Object.keys(example.sourceVersions);
+  assert.ok(sources.length >= 2);
+  for (const id of sources) {
+    const source = knowledgeSeedCards.find(card => card.id === id);
+    assert.ok(source);
+    assert.equal(example.sourceVersions[id], getCardVersionId(source));
+  }
+});
+
 test("training never fabricates an approved example when current data cannot prove it", () => {
   assert.equal(buildApprovedFactExample([], getCardVersionId), null);
   assert.equal(buildApprovedFactExample([{ ...passport, status: "pending", approvedSnapshot: undefined }], getCardVersionId), null);

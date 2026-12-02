@@ -1,28 +1,31 @@
 .activity {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  gap: 0.65rem;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 0.625rem 0.75rem;
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--muted);
-  color: var(--foreground);
+  border-radius: var(--workspace-control-radius);
+  background: var(--card);
+  color: var(--workspace-ink);
   font-size: 0.875rem;
   line-height: 1.45;
 }
 
 .active {
-  border-color: color-mix(in srgb, var(--primary) 22%, var(--border));
+  border-color: var(--workspace-line);
+  background: var(--workspace-gradient);
 }
 
 .icon {
   display: grid;
   flex: none;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  color: var(--primary);
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 0.5rem;
+  background: rgb(255 255 255 / 70%);
+  color: var(--workspace-indigo);
 }
 
 .copy {
@@ -33,23 +36,12 @@
 }
 
 .detail {
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
+  color: var(--workspace-muted-ink);
+  font-size: 0.8125rem;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :global(html:not([data-motion="off"])) .icon {
+  :global(html:not([data-motion="off"])) .icon svg {
     animation: var(--animate-spin);
-  }
-
-  :global(html:not([data-motion="off"])) .activity {
-    transition: opacity var(--m-in) var(--m-ease), translate var(--m-in) var(--m-ease);
-  }
-
-  @starting-style {
-    :global(html:not([data-motion="off"])) .activity {
-      opacity: 0.65;
-      translate: 0 3px;
-    }
   }
 }

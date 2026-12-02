@@ -1,5 +1,6 @@
 const scales = [
-  0.43, 0.53, 0.63, 0.74, 0.84, 0.93, 1.02, 1.13, 1.25, 1.37, 1.5,
+  0.24, 0.34, 0.44, 0.53, 0.63, 0.74, 0.84, 0.93, 1.02, 1.13, 1.25, 1.37,
+  1.50, 1.63, 1.76,
 ];
 
 const contourWidth = 480;
@@ -31,7 +32,7 @@ type Ridge = {
 const ridges: readonly Ridge[] = [
   {
     edge: "left",
-    anchor: [76, 514],
+    anchor: [56, 544],
     tilt: 31,
     phase: 0.42,
     strength: 0.76,
@@ -51,7 +52,7 @@ const ridges: readonly Ridge[] = [
   },
   {
     edge: "right",
-    anchor: [415, 239],
+    anchor: [434, 186],
     tilt: -26,
     phase: 2.28,
     strength: 1,
@@ -111,7 +112,7 @@ export function paintContours(
   const offsetX = excessWidth * (left ? 0.16 : 0.84);
   const offsetY = left ? height - contourHeight * scale : 0;
   const [anchorX, anchorY] = ridge.anchor;
-  context.strokeStyle = "#8ab4ca";
+  context.strokeStyle = "#493967";
 
   ridge.contours.forEach((contour, index) => {
     // The crest travels from the inner to the outer lines. The position-dependent
@@ -149,7 +150,7 @@ export function paintContours(
     context.lineWidth = indexLine ? 0.95 : 0.7;
     context.globalAlpha =
       ridge.strength *
-      ((indexLine ? 0.35 : 0.21) + 0.04 * deformation * Math.cos(crest));
+      ((indexLine ? 0.51 : 0.32) + 0.055 * deformation * Math.cos(crest));
     context.stroke();
   });
 }

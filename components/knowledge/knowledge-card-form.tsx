@@ -2,17 +2,11 @@
 
 import { useWorkspaceRequest } from "@/components/demo/workspace-transport";
 
-import { useState } from "react";
-import {
-  Boxes,
-  FlaskConical,
-  Handshake,
-  Plus,
-  Settings2,
-  X,
-} from "lucide-react";
+import { useId, useState, type MouseEvent } from "react";
+import { Handshake, X } from "lucide-react";
 import { toast } from "sonner";
 
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,7 +17,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import { universities } from "@/lib/data";
 import {
@@ -55,6 +48,7 @@ import {
 } from "@/lib/validation/knowledge";
 import type { KnowledgeCandidate } from "@/lib/validation/editor-workspace";
 import { cn } from "@/lib/utils";
+import { CampusMetricsEditor } from "./campus-metrics-editor";
 import { UniversityMetricsEditor } from "./university-metrics-editor";
 import { KnowledgeEvidenceFields } from "./knowledge-evidence-fields";
 import type { StructuredMetric } from "@/lib/knowledge";
@@ -110,16 +104,6 @@ export function projectParticipantFields(
   };
 }
 
-function parseMetricLines(value: string): CampusMetric[] {
-  return splitLines(value).map((line) => {
-    const [label = "", metricValue = "", ...rest] = line
-      .split("|")
-      .map((item) => item.trim());
-
-    return { label, value: metricValue, note: rest.join(" | ").trim() };
-  });
-}
-
 function parseTariffLines(value: string): CampusTariff[] {
   return splitLines(value).map((line) => {
     const [label = "", tariffValue = ""] = line
@@ -139,6 +123,32 @@ function parseLegalEntityLines(value: string): CampusLegalEntity[] {
 }
 
 type FormType = "project" | "laboratory" | "custom" | "campus" | "university";
+
+const detailSectionTitles = {
+  project: "О проекте",
+  laboratory: "Об объекте",
+  custom: "Данные карточки",
+  campus: "О кампусе",
+  university: "О вузе",
+} satisfies Record<FormType, string>;
+
+const sectionHeadingClassName =
+  "scroll-mt-[var(--atlas-sticky-offset,5.5rem)] text-base font-semibold focus:outline-none";
+
+function jumpToFormTarget(event: MouseEvent<HTMLAnchorElement>, id: string) {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+
+  const target = event.currentTarget.ownerDocument.getElementById(id);
+  if (!target) return;
+
+  event.preventDefault();
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "start" });
+}
+
+function focusFormError(element: HTMLDivElement | null) {
+  element?.focus();
+}
 
 type KnowledgeCardFormProps = {
   cards: KnowledgeCard[];
@@ -345,12 +355,8 @@ export function KnowledgeCardForm({
   const [confirmedIndicators, setConfirmedIndicators] = useState(
     laboratoryCard?.confirmedIndicators.join("\n") ?? ""
   );
-  const [campusMetrics, setCampusMetrics] = useState(
-    campusCard
-      ? campusCard.campusMetrics
-          .map((metric) => `${metric.label} | ${metric.value} | ${metric.note}`)
-          .join("\n")
-      : ""
+  const [campusMetrics, setCampusMetrics] = useState<CampusMetric[]>(
+    campusCard?.campusMetrics ?? []
   );
   const [campusTariffs, setCampusTariffs] = useState(
     campusCard
@@ -737,7 +743,7 @@ export function KnowledgeCardForm({
               ? {
                   ...base,
                   type: "campus" as const,
-                  campusMetrics: parseMetricLines(campusMetrics),
+                  campusMetrics,
                   tariffs: parseTariffLines(campusTariffs),
                   legalEntities: parseLegalEntityLines(campusLegalEntities),
                   stopList: splitLines(campusStopList),
@@ -897,39 +903,63 @@ export function KnowledgeCardForm({
     }
   };
 
+  const formId = useId();
+  const basicSectionId = `${formId}-basic`;
+  const detailSectionId = `${formId}-details`;
+  const evidenceSectionId = `${formId}-evidence`;
+  const responsibilitySectionId = `${formId}-responsibility`;
+  const actionsId = `${formId}-actions`;
+  const detailSectionTitle = detailSectionTitles[type];
+  const evidenceSectionTitle =
+    type === "project" || type === "laboratory"
+      ? "Источники и связи"
+      : "Источники";
+  const sections = [
+    { id: basicSectionId, title: "Основное" },
+    { id: detailSectionId, title: detailSectionTitle },
+    ...(!strategyType
+      ? [{ id: evidenceSectionId, title: evidenceSectionTitle }]
+      : []),
+    { id: responsibilitySectionId, title: "Ответственные и папка" },
+    { id: actionsId, title: "Сохранение" },
+  ];
+
   return (
-    <Card className="data-index-editor animate-in fade-in slide-in-from-top-2 duration-300">
+    <Card className="data-index-editor min-w-0" data-knowledge-card-form>
       <CardHeader className="flex flex-row items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <CardTitle className="font-heading text-xl">
-            {importHandoff
-              ? "Карточка на согласование"
-              : saveCard
-                ? isEdit
-                  ? "Редактирование учебной карточки"
-                  : "Новая учебная карточка"
-                : isEdit
-                  ? "Редактирование официальной карточки"
-                  : "Новая официальная карточка"}
+            <h2 id={formId}>
+              {importHandoff
+                ? "Карточка на согласование"
+                : saveCard
+                  ? isEdit
+                    ? "Редактирование учебной карточки"
+                    : "Новая учебная карточка"
+                  : isEdit
+                    ? "Редактирование официальной карточки"
+                    : "Новая официальная карточка"}
+            </h2>
           </CardTitle>
-          <CardDescription>
-            {importHandoff
-              ? "Проверьте поля и заполните пробелы. Координатор получит карточку и выбранные выдержки."
-              : saveCard
-                ? "Изменения остаются в этом браузере. Карточку можно согласовать в учебном режиме."
-                : isEdit
-                  ? "Правки сохраняются в карточку. Чужие утверждённые карточки доступны только для запроса правки."
+          {(!isEdit || importHandoff || saveCard) && (
+            <CardDescription>
+              {importHandoff
+                ? "Проверьте поля и заполните пробелы. Координатор получит карточку и выбранные выдержки."
+                : saveCard
+                  ? "Изменения остаются в этом браузере. Карточку можно согласовать в учебном режиме."
                   : currentUser?.role === "university_pr"
-                    ? "Карточка сохранится черновиком и уйдёт координатору на подтверждение. В официальные данные она попадёт только после одобрения."
-                    : "Сохранение доступно только при заполнении обязательных полей. Новые карточки проходят проверку координатора."}
-          </CardDescription>
+                    ? "Карточка сохранится черновиком и уйдёт координатору на подтверждение. В официальные данные она попадёт после одобрения."
+                    : "Новые карточки проходят проверку координатора."}
+            </CardDescription>
+          )}
         </div>
         <Button
           type="button"
           variant="ghost"
           size="icon-sm"
-          className="size-10 shrink-0 sm:size-8"
+          className="size-11 shrink-0 sm:size-8"
           onClick={onCancel}
+          disabled={isSaving}
           aria-label="Закрыть форму"
         >
           <X className="h-4 w-4" />
@@ -944,819 +974,102 @@ export function KnowledgeCardForm({
           </p>
         ) : null}
 
-        <form className="space-y-6" onSubmit={handleSubmit}>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <label className="text-sm font-medium" htmlFor="card-type">
-                Тип карточки
-              </label>
-              {isEdit || importHandoff ? (
-                <Input id="card-type" value={typeLabel} disabled />
-              ) : (
-                <select
-                  id="card-type"
-                  className={selectClassName}
-                  value={
-                    type === "custom" && selectedCustomTypeId
-                      ? `custom:${selectedCustomTypeId}`
-                      : type
-                  }
-                  onChange={(event) => handleTypeChange(event.target.value)}
-                >
-                  <optgroup label="Стандартные типы">
-                    {organizationScope !== "chkk" && (
-                      <option value="project">Проект / продукт</option>
-                    )}
-                    {organizationScope !== "rio" && (
-                      <option value="laboratory">Лаборатория / объект</option>
-                    )}
-                    {!organizationScope && (
-                      <option value="university">Паспорт вуза</option>
-                    )}
-                    {currentUser?.role === "admin" && (
-                      <option value="campus">Паспорт кампуса</option>
-                    )}
-                  </optgroup>
-                  {availableCustomTypes.length > 0 ? (
-                    <optgroup label="Другие типы карточек">
-                      {availableCustomTypes.map((customType) => (
-                        <option
-                          key={customType.id}
-                          value={`custom:${customType.id}`}
-                        >
-                          {customType.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ) : null}
-                </select>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium" htmlFor="card-title">
-                Название
-              </label>
-              <Input
-                id="card-title"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder={
-                  strategyType
-                    ? undefined
-                    : "Например: Виртуальный тренажёр травмпункта"
-                }
-                required
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-sm font-medium" htmlFor="card-owners">
-                {strategyType ? "Ответственные" : "Владельцы карточки"}
-              </label>
-              <Textarea
-                id="card-owners"
-                aria-describedby="card-owners-hint"
-                rows={2}
-                value={owners}
-                onChange={(event) => setOwners(event.target.value)}
-                placeholder="Имя, вуз или название организации"
-                disabled={isEdit && currentUser?.role !== "admin"}
-                required
-              />
-              <p
-                id="card-owners-hint"
-                className="text-[11px] text-muted-foreground"
+        <form
+          className="flex flex-col gap-6"
+          aria-labelledby={formId}
+          onSubmit={handleSubmit}
+        >
+          <nav aria-label="Разделы формы" className="flex flex-wrap gap-2">
+            {sections.map(({ id, title }) => (
+              <a
+                key={id}
+                href={`#${id}`}
+                onClick={(event) => jumpToFormTarget(event, id)}
+                className="inline-flex min-h-11 items-center rounded-md border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
               >
-                {isEdit && currentUser?.role !== "admin"
-                  ? "Владельцев карточки меняет только координатор"
-                  : "Укажите каждого владельца с новой строки"}
-              </p>
-            </div>
+                {title}
+              </a>
+            ))}
+          </nav>
 
-            {currentUser?.role === "admin" && type !== "campus" && (
+          <section
+            aria-labelledby={basicSectionId}
+            className="flex min-w-0 flex-col gap-4"
+          >
+            <h3
+              id={basicSectionId}
+              tabIndex={-1}
+              className={sectionHeadingClassName}
+            >
+              Основное
+            </h3>
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
               <div className="space-y-2">
-                <label
-                  className="text-sm font-medium"
-                  htmlFor="card-owner-accounts"
-                >
-                  Персональный доступ к правке
-                </label>
-                <select
-                  id="card-owner-accounts"
-                  multiple
-                  size={4}
-                  className={cn(selectClassName, "h-auto")}
-                  aria-describedby="card-owner-accounts-hint"
-                  value={ownerIds ?? []}
-                  onChange={(event) => {
-                    setOwnerIds(
-                      Array.from(
-                        event.currentTarget.selectedOptions,
-                        (option) => option.value
-                      )
-                    );
-                    setOwnerAssignmentEdited(true);
-                  }}
-                >
-                  {ownerCandidates
-                    .filter((candidate) =>
-                      canAssignCardOwner(candidate, {
-                        type,
-                        folderId:
-                          type === "custom" && selectedCustomType
-                            ? customFolderId
-                            : type === "university"
-                              ? folderIds.subfolder(universityId, "passport")
-                              : type === "project"
-                                ? projectFolderId
-                                : folderId,
-                        organizationScope: cardOrganizationScope,
-                        requiredApprovalUniversityIds:
-                          initialCard?.requiredApprovalUniversityIds,
-                        owners: [],
-                        universityId:
-                          type === "custom"
-                            ? customCard?.universityId
-                            : universityId,
-                        initiatorUniversityId,
-                        isJoint,
-                        participantUniversityIds,
-                      })
-                    )
-                    .map((candidate) => (
-                      <option key={candidate.id} value={candidate.id}>
-                        {candidate.ownershipLabel} ({candidate.id})
-                      </option>
-                    ))}
-                </select>
-                <p
-                  id="card-owner-accounts-hint"
-                  className="text-xs text-muted-foreground"
-                >
-                  {isEdit && ownerIds === undefined
-                    ? "У старой карточки доступ указан подписью. Выберите аккаунты, чтобы закрепить его за сотрудниками."
-                    : "Подписи владельцев видны в карточке. Персональное право правки задаётся аккаунтами."}
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setOwnerIds([]);
-                    setOwnerAssignmentEdited(true);
-                  }}
-                >
-                  Снять персональные назначения
-                </Button>
-              </div>
-            )}
-
-            {type === "custom" ? (
-              <div className="space-y-2">
-                <label className="text-sm font-medium" htmlFor="card-folder">
-                  Папка хранения
-                </label>
-                <select
-                  id="card-folder"
-                  className={selectClassName}
-                  value={folderId}
-                  disabled
-                >
-                  <option value={folderId}>
-                    {selectedCustomType?.name ?? "Пользовательский тип"}
-                  </option>
-                </select>
-                <p className="text-[11px] text-muted-foreground">
-                  {cardOrganizationScope === "chkk"
-                    ? "Карточка появится в папке «Параметры ЧКК»."
-                    : "Карточка появится в разделе «Пользовательские типы»."}
-                </p>
-              </div>
-            ) : type === "campus" ||
-              type === "university" ||
-              organizationScope === "chkk" ? (
-              <div className="space-y-2">
-                <label className="text-sm font-medium" htmlFor="card-folder">
-                  Папка хранения
+                <label className="text-sm font-medium" htmlFor="card-title">
+                  Название
                 </label>
                 <Input
-                  id="card-folder"
-                  value={
-                    type === "university"
-                      ? `${universities.find((university) => university.id === universityId)?.shortName ?? universityId} / Паспорт_и_спикеры`
-                      : "00_Кампус_общие_параметры"
+                  id="card-title"
+                  autoFocus={isEdit}
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder={
+                    strategyType
+                      ? undefined
+                      : "Например: Виртуальный тренажёр травмпункта"
                   }
-                  disabled
-                />
-                <p className="text-[11px] text-muted-foreground">
-                  {type === "university"
-                    ? "Показатели хранятся в паспорте выбранного вуза."
-                    : organizationScope === "chkk"
-                      ? "Объекты и строительные параметры УНК."
-                      : "Общий паспорт кампуса редактирует координатор."}
-                </p>
-              </div>
-            ) : type === "project" ? (
-              <div className="space-y-2">
-                <label className="text-sm font-medium" htmlFor="card-folder">
-                  Папка хранения
-                </label>
-                <Input
-                  id="card-folder"
-                  value={
-                    isJoint
-                      ? "02_Совместные_проекты"
-                      : initiatorUniversityId
-                        ? `${universities.find((university) => university.id === initiatorUniversityId)?.shortName} / Продукты_и_проекты`
-                        : "04_Проекты_РИОН"
-                  }
-                  disabled
+                  required
                 />
               </div>
-            ) : (
+
               <div className="space-y-2">
-                <label className="text-sm font-medium" htmlFor="card-folder">
-                  Папка хранения
+                <label className="text-sm font-medium" htmlFor="card-type">
+                  Тип карточки
                 </label>
-                <select
-                  id="card-folder"
-                  className={selectClassName}
-                  value={folderId}
-                  onChange={(event) => setFolderId(event.target.value)}
-                  disabled={isEdit && currentUser?.role !== "admin"}
-                >
-                  {availableUniversities.map((university) => (
-                    <option
-                      key={university.id}
-                      value={folderIds.subfolder(
-                        university.id,
-                        "infrastructure"
+                {isEdit || importHandoff ? (
+                  <Input id="card-type" value={typeLabel} disabled />
+                ) : (
+                  <select
+                    id="card-type"
+                    className={selectClassName}
+                    value={
+                      type === "custom" && selectedCustomTypeId
+                        ? `custom:${selectedCustomTypeId}`
+                        : type
+                    }
+                    onChange={(event) => handleTypeChange(event.target.value)}
+                  >
+                    <optgroup label="Стандартные типы">
+                      {organizationScope !== "chkk" && (
+                        <option value="project">Проект / продукт</option>
                       )}
-                    >
-                      {university.shortName} / Инфраструктура_и_лаборатории
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-
-          {type === "university" ? (
-            <div className="flex flex-col gap-4">
-              <label
-                className="flex flex-col gap-2 text-sm"
-                htmlFor="passport-university"
-              >
-                Вуз
-                <select
-                  id="passport-university"
-                  className={selectClassName}
-                  value={universityId}
-                  disabled={
-                    isEdit ||
-                    (currentUser?.role !== "admin" &&
-                      Boolean(currentUser?.universityId))
-                  }
-                  onChange={(event) => setUniversityId(event.target.value)}
-                >
-                  {universities.map((university) => (
-                    <option key={university.id} value={university.id}>
-                      {university.shortName}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <UniversityMetricsEditor
-                metrics={structuredMetrics}
-                onChange={setStructuredMetrics}
-              />
-            </div>
-          ) : type === "custom" ? (
-            <>
-              <Separator />
-
-              {documentType ? (
-                <OfficialDocumentEditor
-                  value={officialDocument}
-                  onChange={setOfficialDocument}
-                />
-              ) : indicatorType ? (
-                <RoadmapIndicatorEditor
-                  enabled={dbAvailable}
-                  value={indicator}
-                  onChange={setIndicator}
-                />
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-sm font-semibold">
-                      <Settings2 className="h-4 w-4 text-primary" />
-                      Поля типа «{selectedCustomType?.name ?? "не выбран"}»
-                    </div>
-                    <Badge variant="secondary">
-                      {selectedCustomType?.fields.length ?? 0} полей
-                    </Badge>
-                  </div>
-
-                  {selectedCustomType ? (
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      {selectedCustomType.fields.map(renderCustomField)}
-                    </div>
-                  ) : (
-                    <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">
-                      Выберите пользовательский тип, чтобы увидеть его поля.
-                    </p>
-                  )}
-                </>
-              )}
-            </>
-          ) : type === "project" ? (
-            <>
-              <Separator />
-
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-sm font-semibold">
-                  <Boxes className="h-4 w-4 text-primary" aria-hidden="true" />
-                  Поля проекта / продукта
-                </div>
-                <label className="inline-flex min-h-10 items-center gap-2 rounded-full bg-muted/50 px-3 py-1.5 text-xs font-medium sm:min-h-8">
-                  <input
-                    type="checkbox"
-                    checked={isJoint}
-                    onChange={(event) => {
-                      setIsJoint(event.target.checked);
-                      if (event.target.checked && !isEdit) {
-                        setInitiatorUniversityId("");
-                      } else if (
-                        !event.target.checked &&
-                        (staffUniversityId ||
-                          (!initiatorUniversityId &&
-                            organizationScope !== "rio"))
-                      ) {
-                        setInitiatorUniversityId(defaultUniversityId);
-                      }
-                    }}
-                    className="h-4 w-4 accent-primary"
-                  />
-                  <Handshake className="h-3.5 w-3.5" />
-                  Совместный проект
-                </label>
-              </div>
-
-              {isJoint ? (
-                <div className="space-y-3 rounded-2xl bg-primary/5 p-4 ring-1 ring-primary/20">
-                  <p className="text-xs leading-relaxed text-foreground/80">
-                    Совместный проект хранится одной карточкой в
-                    «02_Совместные_проекты» и отображается ссылкой в папках
-                    выбранных вузов.
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {universities.map((university) => {
-                      const selected = participantUniversityIds.includes(
-                        university.id
-                      );
-
-                      return (
-                        <button
-                          key={university.id}
-                          type="button"
-                          aria-pressed={selected}
-                          onClick={() => toggleParticipant(university.id)}
-                          className={cn(
-                            "min-h-10 rounded-full px-3 py-1 text-xs font-medium outline-none ring-1 transition-colors focus-visible:ring-2 focus-visible:ring-primary sm:min-h-8",
-                            selected
-                              ? "bg-primary text-primary-foreground ring-primary"
-                              : "bg-background text-foreground ring-border hover:bg-muted"
-                          )}
-                        >
-                          {university.shortName}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {participantUniversityIds.length > 0 ? (
-                    <Badge variant="secondary">
-                      Участники:{" "}
-                      {participantUniversityIds.length > 0
-                        ? participantUniversityIds
-                            .map(
-                              (id) =>
-                                universities.find(
-                                  (university) => university.id === id
-                                )?.shortName ?? id
-                            )
-                            .join(", ")
-                        : "не выбраны"}
-                    </Badge>
-                  ) : null}
-                  <div className="flex flex-col gap-2">
-                    <label
-                      htmlFor="card-external-participants"
-                      className="text-sm font-medium"
-                    >
-                      Внешние участники
-                    </label>
-                    <Textarea
-                      id="card-external-participants"
-                      value={externalParticipants}
-                      onChange={(event) =>
-                        setExternalParticipants(event.target.value)
-                      }
-                      placeholder="Одна организация в строке"
-                      maxLength={6000}
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Не подставляйте вуз-резидент вместо внешнего соавтора. До
-                      отдельного подтверждения внешних участников запись
-                      остаётся черновиком.
-                    </p>
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <label className="text-sm font-medium" htmlFor="card-sphere">
-                    Сфера / отрасль
-                  </label>
-                  <Input
-                    id="card-sphere"
-                    value={sphere}
-                    onChange={(event) => setSphere(event.target.value)}
-                    placeholder="Например: Медицина и образование"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="card-initiator"
-                  >
-                    Вуз-инициатор
-                  </label>
-                  <select
-                    id="card-initiator"
-                    className={selectClassName}
-                    value={initiatorUniversityId}
-                    disabled={!isJoint && Boolean(staffUniversityId)}
-                    onChange={(event) =>
-                      setInitiatorUniversityId(event.target.value)
-                    }
-                  >
-                    {isJoint ? (
-                      <option value="">
-                        Совместная инициатива, отдельный инициатор не установлен
-                      </option>
-                    ) : organizationScope === "rio" ? (
-                      <option value="">АНО «РИОН»</option>
+                      {organizationScope !== "rio" && (
+                        <option value="laboratory">Лаборатория / объект</option>
+                      )}
+                      {!organizationScope && (
+                        <option value="university">Паспорт вуза</option>
+                      )}
+                      {currentUser?.role === "admin" && (
+                        <option value="campus">Паспорт кампуса</option>
+                      )}
+                    </optgroup>
+                    {availableCustomTypes.length > 0 ? (
+                      <optgroup label="Другие типы карточек">
+                        {availableCustomTypes.map((customType) => (
+                          <option
+                            key={customType.id}
+                            value={`custom:${customType.id}`}
+                          >
+                            {customType.name}
+                          </option>
+                        ))}
+                      </optgroup>
                     ) : null}
-                    {(isJoint ? universities : availableUniversities).map(
-                      (university) => (
-                        <option key={university.id} value={university.id}>
-                          {university.shortName}
-                        </option>
-                      )
-                    )}
                   </select>
-                </div>
-
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="card-coexecutors"
-                  >
-                    Соисполнители
-                  </label>
-                  <Input
-                    id="card-coexecutors"
-                    value={coExecutors}
-                    onChange={(event) => setCoExecutors(event.target.value)}
-                    placeholder="Вузы и организации через запятую"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="card-industrial-partner"
-                  >
-                    Индустриальный партнёр
-                  </label>
-                  <Input
-                    id="card-industrial-partner"
-                    value={industrialPartner}
-                    onChange={(event) =>
-                      setIndustrialPartner(event.target.value)
-                    }
-                    placeholder="Организация-партнёр"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="card-readiness"
-                  >
-                    Стадия готовности
-                  </label>
-                  <select
-                    id="card-readiness"
-                    className={selectClassName}
-                    value={readinessStage}
-                    onChange={(event) => setReadinessStage(event.target.value)}
-                  >
-                    {READINESS_STAGES.map((stage) => (
-                      <option key={stage} value={stage}>
-                        {stage}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium" htmlFor="card-contour">
-                    Контур
-                  </label>
-                  <select
-                    id="card-contour"
-                    className={selectClassName}
-                    value={contour}
-                    onChange={(event) => setContour(event.target.value)}
-                  >
-                    {CONTOURS.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                )}
               </div>
-
-              <div className="space-y-2">
-                <label className="text-sm font-medium" htmlFor="card-figures">
-                  Подтверждённые цифры
-                </label>
-                <textarea
-                  id="card-figures"
-                  className={textareaClassName}
-                  value={confirmedFigures}
-                  onChange={(event) => setConfirmedFigures(event.target.value)}
-                  placeholder="Каждый факт с новой строки"
-                />
-              </div>
-            </>
-          ) : type === "campus" ? (
-            <>
-              <Separator />
-
-              <div className="flex items-center gap-2 text-sm font-semibold">
-                <Settings2 className="h-4 w-4 text-primary" />
-                Общие параметры кампуса
-              </div>
-
-              <div className="grid gap-4 lg:grid-cols-2">
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="campus-metrics"
-                  >
-                    Показатели кампуса
-                  </label>
-                  <textarea
-                    id="campus-metrics"
-                    className={textareaClassName}
-                    value={campusMetrics}
-                    onChange={(event) => setCampusMetrics(event.target.value)}
-                    placeholder="Название | значение | пояснение"
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    Каждый показатель с новой строки: название, значение и
-                    пояснение через символ «|».
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="campus-tariffs"
-                  >
-                    Тарифы
-                  </label>
-                  <textarea
-                    id="campus-tariffs"
-                    className={textareaClassName}
-                    value={campusTariffs}
-                    onChange={(event) => setCampusTariffs(event.target.value)}
-                    placeholder="Название тарифа | значение"
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    Каждый тариф с новой строки: название и значение через
-                    символ «|».
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="campus-legal-entities"
-                  >
-                    Юрлица
-                  </label>
-                  <textarea
-                    id="campus-legal-entities"
-                    className={textareaClassName}
-                    value={campusLegalEntities}
-                    onChange={(event) =>
-                      setCampusLegalEntities(event.target.value)
-                    }
-                    placeholder="Название | роль"
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    Каждое юрлицо с новой строки: название и роль через символ
-                    «|».
-                  </p>
-                </div>
-
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="campus-stop-list"
-                  >
-                    Стоп-лист частых ошибок
-                  </label>
-                  <textarea
-                    id="campus-stop-list"
-                    className={textareaClassName}
-                    value={campusStopList}
-                    onChange={(event) => setCampusStopList(event.target.value)}
-                    placeholder="Каждое ограничение с новой строки"
-                  />
-                </div>
-              </div>
-            </>
-          ) : (
-            <>
-              <Separator />
-
-              <div className="flex items-center gap-2 text-sm font-semibold">
-                <FlaskConical className="h-4 w-4 text-primary" />
-                Поля лаборатории / объекта инфраструктуры
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="card-affiliation"
-                  >
-                    Принадлежность
-                  </label>
-                  <Input
-                    id="card-affiliation"
-                    value={affiliation}
-                    onChange={(event) => setAffiliation(event.target.value)}
-                    placeholder="Вуз или организация"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium" htmlFor="card-partner">
-                    Партнёр
-                  </label>
-                  <Input
-                    id="card-partner"
-                    value={partner}
-                    onChange={(event) => setPartner(event.target.value)}
-                    placeholder="Индустриальный или научный партнёр"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-sm font-medium" htmlFor="card-head">
-                    Руководитель
-                  </label>
-                  <Input
-                    id="card-head"
-                    value={head}
-                    onChange={(event) => setHead(event.target.value)}
-                    placeholder="Имя и должность"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="card-placement-status"
-                  >
-                    Статус размещения{" "}
-                    <span className="text-destructive">*</span>
-                  </label>
-                  <select
-                    id="card-placement-status"
-                    className={cn(
-                      selectClassName,
-                      !placementStatus && "border-destructive/50"
-                    )}
-                    value={placementStatus}
-                    onChange={(event) =>
-                      setPlacementStatus(
-                        event.target.value as PlacementStatus | ""
-                      )
-                    }
-                    required
-                  >
-                    <option value="">— выберите статус —</option>
-                    {PLACEMENT_STATUSES.map((status) => (
-                      <option key={status} value={status}>
-                        {placementStatusLabels[status]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label
-                  className="text-sm font-medium"
-                  htmlFor="card-placement-details"
-                >
-                  Адрес / корпус, год или год открытия
-                </label>
-                <Input
-                  id="card-placement-details"
-                  value={placementDetails}
-                  onChange={(event) => setPlacementDetails(event.target.value)}
-                  placeholder="Действует на площадке вуза (адрес, корпус, с какого года) или Планируется к открытию в УНК кампуса (год)"
-                />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="card-directions"
-                  >
-                    Направления работ
-                  </label>
-                  <textarea
-                    id="card-directions"
-                    className={textareaClassName}
-                    value={workDirections}
-                    onChange={(event) => setWorkDirections(event.target.value)}
-                    placeholder="Каждое направление с новой строки"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label
-                    className="text-sm font-medium"
-                    htmlFor="card-equipment"
-                  >
-                    Оборудование
-                  </label>
-                  <textarea
-                    id="card-equipment"
-                    className={textareaClassName}
-                    value={equipment}
-                    onChange={(event) => setEquipment(event.target.value)}
-                    placeholder="Каждая единица оборудования с новой строки"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <label
-                  className="text-sm font-medium"
-                  htmlFor="card-indicators"
-                >
-                  Подтверждённые показатели
-                </label>
-                <textarea
-                  id="card-indicators"
-                  className={textareaClassName}
-                  value={confirmedIndicators}
-                  onChange={(event) =>
-                    setConfirmedIndicators(event.target.value)
-                  }
-                  placeholder="Каждый показатель с новой строки"
-                />
-              </div>
-            </>
-          )}
-
-          {type === "project" || type === "laboratory" ? (
-            <StrategyLinksEditor
-              enabled={dbAvailable}
-              links={strategyLinks}
-              onChange={setStrategyLinks}
-            />
-          ) : null}
-
-          {!strategyType ? (
-            <>
-              <Separator />
-
+            </div>
+            {!strategyType ? (
               <div className="grid gap-4 lg:grid-cols-2">
                 <div className="space-y-2">
                   <label
@@ -1791,7 +1104,545 @@ export function KnowledgeCardForm({
                   />
                 </div>
               </div>
+            ) : null}
+          </section>
 
+          <section
+            aria-labelledby={detailSectionId}
+            className="flex min-w-0 flex-col gap-4"
+          >
+            <h3
+              id={detailSectionId}
+              tabIndex={-1}
+              className={sectionHeadingClassName}
+            >
+              {detailSectionTitle}
+            </h3>
+            {type === "university" ? (
+              <div className="flex flex-col gap-4">
+                <label
+                  className="flex flex-col gap-2 text-sm"
+                  htmlFor="passport-university"
+                >
+                  Вуз
+                  <select
+                    id="passport-university"
+                    className={selectClassName}
+                    value={universityId}
+                    disabled={
+                      isEdit ||
+                      (currentUser?.role !== "admin" &&
+                        Boolean(currentUser?.universityId))
+                    }
+                    onChange={(event) => setUniversityId(event.target.value)}
+                  >
+                    {universities.map((university) => (
+                      <option key={university.id} value={university.id}>
+                        {university.shortName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <UniversityMetricsEditor
+                  metrics={structuredMetrics}
+                  onChange={setStructuredMetrics}
+                />
+              </div>
+            ) : type === "custom" ? (
+              <>
+                {documentType ? (
+                  <OfficialDocumentEditor
+                    value={officialDocument}
+                    onChange={setOfficialDocument}
+                  />
+                ) : indicatorType ? (
+                  <RoadmapIndicatorEditor
+                    enabled={dbAvailable}
+                    value={indicator}
+                    onChange={setIndicator}
+                  />
+                ) : selectedCustomType ? (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {selectedCustomType.fields.map(renderCustomField)}
+                  </div>
+                ) : (
+                  <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">
+                    Выберите пользовательский тип, чтобы увидеть его поля.
+                  </p>
+                )}
+              </>
+            ) : type === "project" ? (
+              <>
+                <div>
+                  <label className="inline-flex min-h-10 items-center gap-2 rounded-full bg-muted/50 px-3 py-1.5 text-xs font-medium sm:min-h-8">
+                    <input
+                      type="checkbox"
+                      checked={isJoint}
+                      onChange={(event) => {
+                        setIsJoint(event.target.checked);
+                        if (event.target.checked && !isEdit) {
+                          setInitiatorUniversityId("");
+                        } else if (
+                          !event.target.checked &&
+                          (staffUniversityId ||
+                            (!initiatorUniversityId &&
+                              organizationScope !== "rio"))
+                        ) {
+                          setInitiatorUniversityId(defaultUniversityId);
+                        }
+                      }}
+                      className="h-4 w-4 accent-primary"
+                    />
+                    <Handshake className="h-3.5 w-3.5" />
+                    Совместный проект
+                  </label>
+                </div>
+
+                {isJoint ? (
+                  <div className="space-y-3 rounded-2xl bg-primary/5 p-4 ring-1 ring-primary/20">
+                    <p className="text-xs leading-relaxed text-foreground/80">
+                      Совместный проект хранится одной карточкой в
+                      «02_Совместные_проекты» и отображается ссылкой в папках
+                      выбранных вузов.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {universities.map((university) => {
+                        const selected = participantUniversityIds.includes(
+                          university.id
+                        );
+
+                        return (
+                          <button
+                            key={university.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => toggleParticipant(university.id)}
+                            className={cn(
+                              "min-h-10 rounded-full px-3 py-1 text-xs font-medium outline-none ring-1 transition-colors focus-visible:ring-2 focus-visible:ring-primary sm:min-h-8",
+                              selected
+                                ? "bg-primary text-primary-foreground ring-primary"
+                                : "bg-background text-foreground ring-border hover:bg-muted"
+                            )}
+                          >
+                            {university.shortName}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {participantUniversityIds.length > 0 ? (
+                      <Badge variant="secondary">
+                        Участники:{" "}
+                        {participantUniversityIds.length > 0
+                          ? participantUniversityIds
+                              .map(
+                                (id) =>
+                                  universities.find(
+                                    (university) => university.id === id
+                                  )?.shortName ?? id
+                              )
+                              .join(", ")
+                          : "не выбраны"}
+                      </Badge>
+                    ) : null}
+                    <div className="flex flex-col gap-2">
+                      <label
+                        htmlFor="card-external-participants"
+                        className="text-sm font-medium"
+                      >
+                        Внешние участники
+                      </label>
+                      <Textarea
+                        id="card-external-participants"
+                        value={externalParticipants}
+                        onChange={(event) =>
+                          setExternalParticipants(event.target.value)
+                        }
+                        placeholder="Одна организация в строке"
+                        maxLength={6000}
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Не подставляйте вуз-резидент вместо внешнего соавтора.
+                        До отдельного подтверждения внешних участников запись
+                        остаётся черновиком.
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="card-sphere"
+                    >
+                      Сфера / отрасль
+                    </label>
+                    <Input
+                      id="card-sphere"
+                      value={sphere}
+                      onChange={(event) => setSphere(event.target.value)}
+                      placeholder="Например: Медицина и образование"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="card-initiator"
+                    >
+                      Вуз-инициатор
+                    </label>
+                    <select
+                      id="card-initiator"
+                      className={selectClassName}
+                      value={initiatorUniversityId}
+                      disabled={!isJoint && Boolean(staffUniversityId)}
+                      onChange={(event) =>
+                        setInitiatorUniversityId(event.target.value)
+                      }
+                    >
+                      {isJoint ? (
+                        <option value="">
+                          Совместная инициатива, отдельный инициатор не
+                          установлен
+                        </option>
+                      ) : organizationScope === "rio" ? (
+                        <option value="">АНО «РИОН»</option>
+                      ) : null}
+                      {(isJoint ? universities : availableUniversities).map(
+                        (university) => (
+                          <option key={university.id} value={university.id}>
+                            {university.shortName}
+                          </option>
+                        )
+                      )}
+                    </select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="card-coexecutors"
+                    >
+                      Соисполнители
+                    </label>
+                    <Input
+                      id="card-coexecutors"
+                      value={coExecutors}
+                      onChange={(event) => setCoExecutors(event.target.value)}
+                      placeholder="Вузы и организации через запятую"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="card-industrial-partner"
+                    >
+                      Индустриальный партнёр
+                    </label>
+                    <Input
+                      id="card-industrial-partner"
+                      value={industrialPartner}
+                      onChange={(event) =>
+                        setIndustrialPartner(event.target.value)
+                      }
+                      placeholder="Организация-партнёр"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="card-readiness"
+                    >
+                      Стадия готовности
+                    </label>
+                    <select
+                      id="card-readiness"
+                      className={selectClassName}
+                      value={readinessStage}
+                      onChange={(event) =>
+                        setReadinessStage(event.target.value)
+                      }
+                    >
+                      {READINESS_STAGES.map((stage) => (
+                        <option key={stage} value={stage}>
+                          {stage}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="card-contour"
+                    >
+                      Контур
+                    </label>
+                    <select
+                      id="card-contour"
+                      className={selectClassName}
+                      value={contour}
+                      onChange={(event) => setContour(event.target.value)}
+                    >
+                      {CONTOURS.map((item) => (
+                        <option key={item} value={item}>
+                          {item}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-sm font-medium" htmlFor="card-figures">
+                    Подтверждённые цифры
+                  </label>
+                  <textarea
+                    id="card-figures"
+                    className={textareaClassName}
+                    value={confirmedFigures}
+                    onChange={(event) =>
+                      setConfirmedFigures(event.target.value)
+                    }
+                    placeholder="Каждый факт с новой строки"
+                  />
+                </div>
+              </>
+            ) : type === "campus" ? (
+              <>
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <CampusMetricsEditor
+                    rows={campusMetrics}
+                    onChange={setCampusMetrics}
+                  />
+
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="campus-tariffs"
+                    >
+                      Тарифы
+                    </label>
+                    <textarea
+                      id="campus-tariffs"
+                      className={textareaClassName}
+                      value={campusTariffs}
+                      onChange={(event) => setCampusTariffs(event.target.value)}
+                      placeholder="Название тарифа | значение"
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Каждый тариф с новой строки: название и значение через
+                      символ «|».
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="campus-legal-entities"
+                    >
+                      Юрлица
+                    </label>
+                    <textarea
+                      id="campus-legal-entities"
+                      className={textareaClassName}
+                      value={campusLegalEntities}
+                      onChange={(event) =>
+                        setCampusLegalEntities(event.target.value)
+                      }
+                      placeholder="Название | роль"
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Каждое юрлицо с новой строки: название и роль через символ
+                      «|».
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="campus-stop-list"
+                    >
+                      Стоп-лист частых ошибок
+                    </label>
+                    <textarea
+                      id="campus-stop-list"
+                      className={textareaClassName}
+                      value={campusStopList}
+                      onChange={(event) =>
+                        setCampusStopList(event.target.value)
+                      }
+                      placeholder="Каждое ограничение с новой строки"
+                    />
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="card-affiliation"
+                    >
+                      Принадлежность
+                    </label>
+                    <Input
+                      id="card-affiliation"
+                      value={affiliation}
+                      onChange={(event) => setAffiliation(event.target.value)}
+                      placeholder="Вуз или организация"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="card-partner"
+                    >
+                      Партнёр
+                    </label>
+                    <Input
+                      id="card-partner"
+                      value={partner}
+                      onChange={(event) => setPartner(event.target.value)}
+                      placeholder="Индустриальный или научный партнёр"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium" htmlFor="card-head">
+                      Руководитель
+                    </label>
+                    <Input
+                      id="card-head"
+                      value={head}
+                      onChange={(event) => setHead(event.target.value)}
+                      placeholder="Имя и должность"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="card-placement-status"
+                    >
+                      Статус размещения{" "}
+                      <span className="text-destructive">*</span>
+                    </label>
+                    <select
+                      id="card-placement-status"
+                      className={cn(
+                        selectClassName,
+                        !placementStatus && "border-destructive/50"
+                      )}
+                      value={placementStatus}
+                      onChange={(event) =>
+                        setPlacementStatus(
+                          event.target.value as PlacementStatus | ""
+                        )
+                      }
+                      required
+                    >
+                      <option value="">— выберите статус —</option>
+                      {PLACEMENT_STATUSES.map((status) => (
+                        <option key={status} value={status}>
+                          {placementStatusLabels[status]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label
+                    className="text-sm font-medium"
+                    htmlFor="card-placement-details"
+                  >
+                    Адрес / корпус, год или год открытия
+                  </label>
+                  <Input
+                    id="card-placement-details"
+                    value={placementDetails}
+                    onChange={(event) =>
+                      setPlacementDetails(event.target.value)
+                    }
+                    placeholder="Действует на площадке вуза (адрес, корпус, с какого года) или Планируется к открытию в УНК кампуса (год)"
+                  />
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="card-directions"
+                    >
+                      Направления работ
+                    </label>
+                    <textarea
+                      id="card-directions"
+                      className={textareaClassName}
+                      value={workDirections}
+                      onChange={(event) =>
+                        setWorkDirections(event.target.value)
+                      }
+                      placeholder="Каждое направление с новой строки"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label
+                      className="text-sm font-medium"
+                      htmlFor="card-equipment"
+                    >
+                      Оборудование
+                    </label>
+                    <textarea
+                      id="card-equipment"
+                      className={textareaClassName}
+                      value={equipment}
+                      onChange={(event) => setEquipment(event.target.value)}
+                      placeholder="Каждая единица оборудования с новой строки"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label
+                    className="text-sm font-medium"
+                    htmlFor="card-indicators"
+                  >
+                    Подтверждённые показатели
+                  </label>
+                  <textarea
+                    id="card-indicators"
+                    className={textareaClassName}
+                    value={confirmedIndicators}
+                    onChange={(event) =>
+                      setConfirmedIndicators(event.target.value)
+                    }
+                    placeholder="Каждый показатель с новой строки"
+                  />
+                </div>
+              </>
+            )}
+          </section>
+
+          {!strategyType ? (
+            <section
+              aria-labelledby={evidenceSectionId}
+              className="flex min-w-0 flex-col gap-4"
+            >
+              <h3
+                id={evidenceSectionId}
+                tabIndex={-1}
+                className={sectionHeadingClassName}
+              >
+                {evidenceSectionTitle}
+              </h3>
               <KnowledgeEvidenceFields
                 sources={sources}
                 facts={verifiedFacts}
@@ -1800,42 +1651,267 @@ export function KnowledgeCardForm({
                 onFactsChange={setVerifiedFacts}
                 onReasonChange={setChangeReason}
               />
-            </>
+              {type === "project" || type === "laboratory" ? (
+                <StrategyLinksEditor
+                  enabled={dbAvailable}
+                  links={strategyLinks}
+                  onChange={setStrategyLinks}
+                />
+              ) : null}
+            </section>
           ) : null}
 
-          {formError ? (
-            <p
-              role="alert"
-              className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive ring-1 ring-destructive/20"
+          <section
+            aria-labelledby={responsibilitySectionId}
+            className="flex min-w-0 flex-col gap-4"
+          >
+            <h3
+              id={responsibilitySectionId}
+              tabIndex={-1}
+              className={sectionHeadingClassName}
             >
-              {formError}
-            </p>
-          ) : null}
+              Ответственные и папка
+            </h3>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <label className="text-sm font-medium" htmlFor="card-owners">
+                  {strategyType ? "Ответственные" : "Владельцы карточки"}
+                </label>
+                <Textarea
+                  id="card-owners"
+                  aria-describedby="card-owners-hint"
+                  rows={2}
+                  value={owners}
+                  onChange={(event) => setOwners(event.target.value)}
+                  placeholder="Имя, вуз или название организации"
+                  disabled={isEdit && currentUser?.role !== "admin"}
+                  required
+                />
+                <p
+                  id="card-owners-hint"
+                  className="text-[11px] text-muted-foreground"
+                >
+                  {isEdit && currentUser?.role !== "admin"
+                    ? "Владельцев карточки меняет только координатор"
+                    : "Укажите каждого владельца с новой строки"}
+                </p>
+              </div>
 
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              className={strategyType ? "min-h-11" : "h-10 sm:h-8"}
-              onClick={onCancel}
-              disabled={isSaving}
-            >
-              Отмена
-            </Button>
-            <Button
-              type="submit"
-              className={strategyType ? "min-h-11" : "h-10 sm:h-8"}
-              disabled={isSaving || !dbAvailable}
-            >
-              <Plus className="h-4 w-4" />
-              {isSaving
-                ? "Сохраняем..."
-                : strategyType || importHandoff
-                  ? "Отправить на подтверждение"
-                  : isEdit
-                    ? "Сохранить изменения"
-                    : "Сохранить карточку"}
-            </Button>
+              {type === "custom" ? (
+                <div className="space-y-2">
+                  <label className="text-sm font-medium" htmlFor="card-folder">
+                    Папка хранения
+                  </label>
+                  <select
+                    id="card-folder"
+                    className={selectClassName}
+                    value={folderId}
+                    disabled
+                  >
+                    <option value={folderId}>
+                      {selectedCustomType?.name ?? "Пользовательский тип"}
+                    </option>
+                  </select>
+                  <p className="text-[11px] text-muted-foreground">
+                    {cardOrganizationScope === "chkk"
+                      ? "Карточка появится в папке «Строительство и размещение»."
+                      : "Карточка появится в разделе «Другие типы карточек»."}
+                  </p>
+                </div>
+              ) : type === "campus" ||
+                type === "university" ||
+                organizationScope === "chkk" ? (
+                <div className="space-y-2">
+                  <label className="text-sm font-medium" htmlFor="card-folder">
+                    Папка хранения
+                  </label>
+                  <Input
+                    id="card-folder"
+                    value={
+                      type === "university"
+                        ? `${universities.find((university) => university.id === universityId)?.shortName ?? universityId} / Паспорт_и_спикеры`
+                        : "00_Кампус_общие_параметры"
+                    }
+                    disabled
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    {type === "university"
+                      ? "Показатели хранятся в паспорте выбранного вуза."
+                      : organizationScope === "chkk"
+                        ? "Объекты и строительные параметры УНК."
+                        : "Общий паспорт кампуса редактирует координатор."}
+                  </p>
+                </div>
+              ) : type === "project" ? (
+                <div className="space-y-2">
+                  <label className="text-sm font-medium" htmlFor="card-folder">
+                    Папка хранения
+                  </label>
+                  <Input
+                    id="card-folder"
+                    value={
+                      isJoint
+                        ? "02_Совместные_проекты"
+                        : initiatorUniversityId
+                          ? `${universities.find((university) => university.id === initiatorUniversityId)?.shortName} / Продукты_и_проекты`
+                          : "04_Проекты_РИОН"
+                    }
+                    disabled
+                  />
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <label className="text-sm font-medium" htmlFor="card-folder">
+                    Папка хранения
+                  </label>
+                  <select
+                    id="card-folder"
+                    className={selectClassName}
+                    value={folderId}
+                    onChange={(event) => setFolderId(event.target.value)}
+                    disabled={isEdit && currentUser?.role !== "admin"}
+                  >
+                    {availableUniversities.map((university) => (
+                      <option
+                        key={university.id}
+                        value={folderIds.subfolder(
+                          university.id,
+                          "infrastructure"
+                        )}
+                      >
+                        {university.shortName} / Инфраструктура_и_лаборатории
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+            {currentUser?.role === "admin" && type !== "campus" && (
+              <details className="rounded-lg border px-4">
+                <summary className="cursor-pointer rounded-sm py-3 font-medium focus-visible:outline-2 focus-visible:outline-ring">
+                  Персональный доступ к правке
+                </summary>
+                <div className="flex flex-col items-start gap-2 pt-1 pb-4">
+                  <label
+                    className="text-sm font-medium"
+                    htmlFor="card-owner-accounts"
+                  >
+                    Аккаунты сотрудников
+                  </label>
+                  <select
+                    id="card-owner-accounts"
+                    multiple
+                    size={4}
+                    className={cn(selectClassName, "h-auto")}
+                    aria-describedby="card-owner-accounts-hint"
+                    value={ownerIds ?? []}
+                    onChange={(event) => {
+                      setOwnerIds(
+                        Array.from(
+                          event.currentTarget.selectedOptions,
+                          (option) => option.value
+                        )
+                      );
+                      setOwnerAssignmentEdited(true);
+                    }}
+                  >
+                    {ownerCandidates
+                      .filter((candidate) =>
+                        canAssignCardOwner(candidate, {
+                          type,
+                          folderId:
+                            type === "custom" && selectedCustomType
+                              ? customFolderId
+                              : type === "university"
+                                ? folderIds.subfolder(universityId, "passport")
+                                : type === "project"
+                                  ? projectFolderId
+                                  : folderId,
+                          organizationScope: cardOrganizationScope,
+                          requiredApprovalUniversityIds:
+                            initialCard?.requiredApprovalUniversityIds,
+                          owners: [],
+                          universityId:
+                            type === "custom"
+                              ? customCard?.universityId
+                              : universityId,
+                          initiatorUniversityId,
+                          isJoint,
+                          participantUniversityIds,
+                        })
+                      )
+                      .map((candidate) => (
+                        <option key={candidate.id} value={candidate.id}>
+                          {candidate.ownershipLabel} ({candidate.id})
+                        </option>
+                      ))}
+                  </select>
+                  <p
+                    id="card-owner-accounts-hint"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {isEdit && ownerIds === undefined
+                      ? "У старой карточки доступ указан подписью. Выберите аккаунты, чтобы закрепить его за сотрудниками."
+                      : "Подписи владельцев видны в карточке. Персональное право правки задаётся аккаунтами."}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setOwnerIds([]);
+                      setOwnerAssignmentEdited(true);
+                    }}
+                  >
+                    Снять персональные назначения
+                  </Button>
+                </div>
+              </details>
+            )}
+          </section>
+
+          <div
+            id={actionsId}
+            role="group"
+            aria-label="Действия с формой"
+            data-knowledge-card-form-actions
+            tabIndex={-1}
+            className="flex min-w-0 scroll-mt-[var(--atlas-sticky-offset,5.5rem)] flex-col gap-2 rounded-xl border p-2 focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {formError ? (
+              <Alert
+                ref={focusFormError}
+                tabIndex={-1}
+                variant="destructive"
+                className="scroll-mt-[var(--atlas-sticky-offset,5.5rem)]"
+              >
+                {formError}
+              </Alert>
+            ) : null}
+            <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2 sm:flex sm:flex-wrap sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 h-auto whitespace-normal"
+                onClick={onCancel}
+                disabled={isSaving}
+              >
+                Отмена
+              </Button>
+              <Button
+                type="submit"
+                className="min-h-11 h-auto whitespace-normal"
+                disabled={isSaving || !dbAvailable}
+              >
+                {isSaving
+                  ? "Сохраняем..."
+                  : strategyType || importHandoff
+                    ? "Отправить на подтверждение"
+                    : isEdit
+                      ? "Сохранить изменения"
+                      : "Сохранить карточку"}
+              </Button>
+            </div>
           </div>
         </form>
       </CardContent>

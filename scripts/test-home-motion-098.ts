@@ -42,6 +42,11 @@ test(
       await page.goto(demoUrl);
       const field = page.locator("[data-home-topography]");
       await field.waitFor({ state: "visible" });
+      const manualMotionControl = page.getByRole("button", {
+        name: /(?:Пауза|Продолжить).*анимаци/i,
+        includeHidden: true,
+      });
+      assert.equal(await manualMotionControl.count(), 0);
       await page.waitForFunction(() => {
         const layers = [
           ...document.querySelectorAll<HTMLCanvasElement>(
@@ -152,7 +157,7 @@ test(
       await page.goto(demoUrl);
       const capacity = page
         .locator(".atlas-passport .atlas-metric-card")
-        .filter({ hasText: "Вместимость и контингент" });
+        .filter({ hasText: "Проживание и учёба" });
       await capacity.waitFor();
       const values = capacity.locator(".atlas-home-metric-part");
       const text = await values.allTextContents();

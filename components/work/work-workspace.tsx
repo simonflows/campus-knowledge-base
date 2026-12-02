@@ -1,6 +1,7 @@
 "use client";
 
 import { useWorkspaceRequest } from "@/components/demo/workspace-transport";
+import { useWorkspaceViewMotion } from "@/components/motion/use-workspace-view-motion";
 
 import { AppLink as Link, useWorkspaceNavigation } from "@/components/navigation/workspace-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -33,6 +34,8 @@ export function WorkWorkspace({ section, record, create, admin }: {
   const [error, setError] = useState("");
   const reader = useRef<AbortController | null>(null);
   const active = useRef(true);
+  const sectionView = useRef<HTMLDivElement>(null);
+  useWorkspaceViewMotion(sectionView, JSON.stringify([section, record, create]));
 
   const refresh = useCallback(async () => {
     reader.current?.abort();
@@ -92,33 +95,35 @@ export function WorkWorkspace({ section, record, create, admin }: {
         ))}
       </nav>
       {errorPanel}
-      {data ? (
-        section === "queue" ? <WorkQueue data={data} />
-          : section === "coverage" ? data.coverage && <CoverageOverview rows={data.coverage} />
-            : bundles && (
-              <div className={styles.recordsLayout} data-detail={Boolean(record || create) || undefined}
-                data-empty={!record && !create && rows.length === 0 || undefined}>
-                <aside className={styles.recordsAside} aria-label="Рабочие записи">
-                  <WorkRecordList section={section} rows={rows} selected={record} people={data.people} />
-                </aside>
-                {create ? (
-                  <CreateWorkflowForm key={kind} kind={kind} data={data} onCancel={() => router.push(workHref(section))}
-                    onCreated={(item) => { changed(item); router.push(workHref(section, item.record.id)); }} />
-                ) : record ? (
-                  <WorkRecordDetail key={record} section={section} id={record} initial={rows.find((item) => item.record.id === record)}
-                    data={data} onChanged={changed} />
-                ) : rows.length > 0 ? (
-                  <div className="desk-panel">
-                    <WorkEmpty title={kind === "package" ? "Выберите подборку" : "Выберите разбор"}>
-                      {kind === "package" ? "В подборке можно посмотреть источники, черновики и ответственного." : "Откройте запись, чтобы сравнить источники и посмотреть решение."}
-                    </WorkEmpty>
-                  </div>
-                ) : null}
-              </div>
-            )
-      ) : !error ? (
-        <div className="desk-panel"><WorkLoading label="Загружаем рабочие задачи" /></div>
-      ) : null}
+      <div ref={sectionView}>
+        {data ? (
+          section === "queue" ? <WorkQueue data={data} />
+            : section === "coverage" ? data.coverage && <CoverageOverview rows={data.coverage} />
+              : bundles && (
+                <div className={styles.recordsLayout} data-detail={Boolean(record || create) || undefined}
+                  data-empty={!record && !create && rows.length === 0 || undefined}>
+                  <aside className={styles.recordsAside} aria-label="Рабочие записи">
+                    <WorkRecordList section={section} rows={rows} selected={record} people={data.people} />
+                  </aside>
+                  {create ? (
+                    <CreateWorkflowForm key={kind} kind={kind} data={data} onCancel={() => router.push(workHref(section))}
+                      onCreated={(item) => { changed(item); router.push(workHref(section, item.record.id)); }} />
+                  ) : record ? (
+                    <WorkRecordDetail key={record} section={section} id={record} initial={rows.find((item) => item.record.id === record)}
+                      data={data} onChanged={changed} />
+                  ) : rows.length > 0 ? (
+                    <div className="desk-panel">
+                      <WorkEmpty title={kind === "package" ? "Выберите подборку" : "Выберите разбор"}>
+                        {kind === "package" ? "В подборке можно посмотреть источники, черновики и ответственного." : "Откройте запись, чтобы сравнить источники и посмотреть решение."}
+                      </WorkEmpty>
+                    </div>
+                  ) : null}
+                </div>
+              )
+        ) : !error ? (
+          <div className="desk-panel"><WorkLoading label="Загружаем рабочие задачи" /></div>
+        ) : null}
+      </div>
     </div>
   );
 }

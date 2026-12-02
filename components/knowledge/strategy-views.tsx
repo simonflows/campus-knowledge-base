@@ -277,7 +277,7 @@ export function StrategyCardView({
                       <p className="text-sm text-muted-foreground">
                         {confirmed
                           ? slotStatus[slot].confirmed
-                          : "На подтверждении"}
+                          : "На согласовании"}
                       </p>
                     ) : null}
                   </>

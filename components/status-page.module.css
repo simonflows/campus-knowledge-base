@@ -1,0 +1,54 @@
+.page {
+  display: grid;
+  flex: 1;
+  align-content: center;
+  inline-size: 100%;
+  min-block-size: min(78svh, 52rem);
+  box-sizing: border-box;
+  padding: clamp(1.25rem, 5vw, 5rem);
+  color: var(--workspace-ink, #251c39);
+  font-family: var(--font-sans, system-ui), sans-serif;
+}
+
+.sheet {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+  align-items: center;
+  width: min(100%, 61rem);
+  margin-inline: auto;
+  gap: clamp(2rem, 6vw, 5.5rem);
+}
+
+.figure {
+  display: grid;
+  place-items: center;
+  min-height: clamp(12rem, 28vw, 23rem);
+  border-radius: 1.25rem;
+  color: var(--workspace-indigo, #4b3184);
+  background-color: var(--workspace-lavender, #eee8f8);
+  background-image: repeating-radial-gradient(ellipse at 9% 108%, transparent 0 21px, color-mix(in srgb, currentColor 11%, transparent) 22px, transparent 23px 34px);
+}
+
+.figure strong {
+  font-size: clamp(5rem, 10vw, 9.5rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  letter-spacing: -.075em;
+  line-height: 1;
+}
+
+.brand, .actions :is(a, button) { display: inline-flex; align-items: center; gap: .55rem; text-decoration: none; }
+.brand { color: inherit; font-weight: 650; }
+.brand svg { width: 1.7rem; height: 1.7rem; }
+.content h1 { margin: 1rem 0 .65rem; font-size: clamp(2rem, 4vw, 3.65rem); line-height: 1.04; letter-spacing: -.045em; text-wrap: balance; }
+.content p { margin: 0; max-width: 39ch; color: var(--workspace-muted-ink, #5c506e); line-height: 1.55; }
+.actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1.6rem; }
+.actions :is(a, button) { justify-content: center; min-height: 2.75rem; padding: 0 .95rem; border: 1px solid var(--workspace-line, #d7cde5); border-radius: .7rem; color: inherit; background: transparent; font: inherit; font-weight: 560; cursor: pointer; }
+.actions > :first-child { color: var(--primary-foreground, white); background: var(--workspace-indigo, #4b3184); border-color: transparent; }
+.actions :is(a, button):hover { text-decoration: underline; text-underline-offset: .2em; }
+.page :is(a, button):focus-visible { outline: 2px solid var(--workspace-focus, #694ca3); outline-offset: 3px; }
+
+@media (max-width: 42rem) {
+  .sheet { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+  .figure { min-height: 9.5rem; }
+}

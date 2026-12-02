@@ -86,12 +86,16 @@ const expected = {
   sectionHeading: publication.sections[0].heading,
 };
 
-function setup(context: TestContext) {
+function setup(context: TestContext, provider?: () => Promise<Response>) {
   const environment = {
     USE_DATABASE: "true",
     DOCUMENT_API_ENDPOINT: "http://fixture.invalid",
     OUTPUT_MODE: "fixture",
     CAMPUS_LOCAL_DEMO: "false",
+    ...(provider && {
+      YANDEX_AI_STUDIO_API_KEY: "fixture-only",
+      YANDEX_AI_STUDIO_FOLDER_ID: "fixture-folder",
+    }),
   };
   const previous = Object.fromEntries(
     Object.keys(environment).map((key) => [key, process.env[key]])
@@ -182,8 +186,10 @@ function setup(context: TestContext) {
     }
     assert.fail("Unexpected unmanaged database access");
   });
-  context.mock.method(globalThis, "fetch", () =>
-    assert.fail("This test must not call a network provider")
+  context.mock.method(
+    globalThis,
+    "fetch",
+    provider ?? (() => assert.fail("This test must not call a network provider"))
   );
   table(TableName.KNOWLEDGE_CARDS).set(source.id, source);
   const kuka = knowledgeSeedCards.find((card) => card.id === "lab-midis-kuka")!;
@@ -227,6 +233,7 @@ function setup(context: TestContext) {
     call,
     inRequest,
     articles: table(TableName.ARTICLES),
+    cards: table(TableName.KNOWLEDGE_CARDS),
     onArticleScan: (handler: () => void) => {
       onArticleScan = handler;
     },
@@ -235,6 +242,20 @@ function setup(context: TestContext) {
     },
   };
 }
+
+test("fallback generation refuses a source withdrawn while waiting for the provider", async (context) => {
+  let attempts = 0;
+  const fixture = setup(context, async () => {
+    attempts++;
+    fixture.cards.delete(source.id);
+    return new Response(null, { status: 503 });
+  });
+  fixture.articles.clear();
+  const response = await fixture.call({ provider: "yandex" });
+  assert.equal(attempts, 1);
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).article, undefined);
+});
 
 test("an explicit unsupported topic stays unsupported even with an approved basis", async (context) => {
   const { call } = setup(context);

@@ -7,7 +7,6 @@ import {
   Database,
   KeyRound,
   Menu,
-  Home,
   XCircle,
 } from "lucide-react";
 
@@ -83,7 +82,7 @@ function SystemStatusControls({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
-    const desktop = window.matchMedia("(min-width: 80rem)");
+    const desktop = window.matchMedia("(min-width: 48rem)");
     function closeOnDesktop(event: MediaQueryListEvent) {
       if (event.matches) setMobileMenuOpen(false);
     }
@@ -134,20 +133,14 @@ function SystemStatusControls({
         <Dialog open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
           <DialogTrigger
             render={<Button type="button" variant="ghost" size="icon-sm" />}
-            className="size-10 xl:hidden"
+            className="campus-mobile-toggle"
             aria-label="Открыть меню навигации"
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
           </DialogTrigger>
-          <DialogContent className="atlas-mobile-menu max-h-[90vh] overflow-y-auto sm:max-w-sm">
+          <DialogContent className="campus-mobile-menu">
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2 font-heading">
-                <Home className="h-4 w-4" aria-hidden="true" />
-                Навигация по сервису
-              </DialogTitle>
-              <DialogDescription>
-                Официальные данные кампуса «Южный Урал»
-              </DialogDescription>
+              <DialogTitle className="font-heading">Разделы сайта</DialogTitle>
             </DialogHeader>
             <MobileNav
               incomingCount={status.incomingRequests}

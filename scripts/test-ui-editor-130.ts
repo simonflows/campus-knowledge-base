@@ -75,7 +75,7 @@ test("each university has the same five visible navigation cards at the original
   const expected = [
     ["passport", "Паспорт вуза"],
     ["infrastructure", "Инфраструктура"],
-    ["products", "Продукты и проекты"],
+    ["products", "Проекты и продукты"],
     ["partners", "Партнёры и соглашения"],
     ["articles", "Готовые статьи"],
   ] as const;

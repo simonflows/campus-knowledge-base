@@ -330,7 +330,7 @@ test("отправка запроса отменяет уже запрошенн
     if (fillRequest(view)) {
       refresh = findControl(
         view,
-        (props) => props["aria-label"] === "Обновить"
+        (props) => props["aria-label"] === "Обновить запросы"
       )?.onClick;
       send = findControl(view, (_, type) => type === "form")?.onSubmit;
     }

@@ -42,7 +42,7 @@ import {
 } from "./fact-claims";
 
 export const FACT_CHECK_CHECKPOINTS = {
-  campus: "Общие параметры кампуса",
+  campus: "О кампусе",
   placement: "Статус и размещение объекта",
   authorship: "Авторство и соисполнители",
   contour: "Разделение контуров",

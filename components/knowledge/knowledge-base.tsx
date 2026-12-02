@@ -2,9 +2,9 @@
 import { useWorkspaceRequest } from "@/components/demo/workspace-transport";
 import { toast } from "sonner";
 import { WorkspaceMasthead } from "@/components/workspace-masthead";
-import { AnimatedNumber } from "@/components/motion/animated-number";
+import { useWorkspaceViewMotion } from "@/components/motion/use-workspace-view-motion";
 
-import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
   ArrowUpRight,
   BookOpen,
@@ -30,11 +30,12 @@ import {
   useWorkspaceNavigation,
 } from "@/components/navigation/workspace-navigation";
 import {
+  alternativeNameResultTitle,
   searchKnowledgeCards,
   getSearchFragment,
 } from "@/lib/knowledge-search";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Card,
@@ -42,7 +43,7 @@ import {
   CardDescription,
   CardHeader,
 } from "@/components/ui/card";
-import { getFolderDisplayName, getFolderDisplayPath } from "./folder-labels";
+import { buildDirectoryTree, getFolderDisplayName, getFolderDisplayPath } from "./folder-labels";
 import { KnowledgeCardDetail } from "@/components/knowledge/knowledge-card-detail";
 import { KnowledgeCardForm } from "@/components/knowledge/knowledge-card-form";
 import { ImportedDraftNotice } from "@/components/knowledge/imported-draft-notice";
@@ -65,7 +66,6 @@ import {
 import { diskSyncStatusLabels } from "@/lib/disk-sync";
 import type { ReadyArticle } from "@/lib/articles";
 import {
-  buildKnowledgeTree,
   CARD_STATUSES,
   cardStatusLabels,
   findFolder,
@@ -74,6 +74,8 @@ import {
   getCardsForFolder,
   getCardTypeLabel,
   getFolderPath,
+  getParticipantApprovals,
+  getUniversityName,
   getUniversityFullName,
   isJointProject,
   isJointReferenceForFolder,
@@ -103,6 +105,7 @@ type KnowledgeBaseProps = {
   initialCardId?: string | null;
   initialAction?: string | null;
   initialFolderId?: string | null;
+  initialNavigationKey?: string;
   initialQuery?: string;
   initialFolderArticles?: Pick<ReadyArticle, "id" | "title">[] | null;
   dbAvailable: boolean;
@@ -117,6 +120,7 @@ export function KnowledgeBase({
   initialCardId,
   initialAction,
   initialFolderId,
+  initialNavigationKey,
   initialQuery = "",
   initialFolderArticles,
   dbAvailable,
@@ -138,15 +142,27 @@ export function KnowledgeBase({
   const refreshSequence = useRef(0);
   const [customTypes, setCustomTypes] =
     useState<CardTypeWithStats[]>(initialCustomTypes);
+  const [serverCatalog, setServerCatalog] = useState({
+    cards: initialCards,
+    types: initialCustomTypes,
+  });
+  if (serverCatalog.cards !== initialCards || serverCatalog.types !== initialCustomTypes) {
+    setServerCatalog({ cards: initialCards, types: initialCustomTypes });
+    setCards(initialCards);
+    setCustomTypes(initialCustomTypes);
+  }
   const initialCard = initialCardId
     ? (initialCards.find((card) => card.id === initialCardId) ?? null)
     : null;
-  const [selectedFolderId, setSelectedFolderId] = useState(() =>
-    requestedFolder &&
-    findFolder(requestedFolder, buildKnowledgeTree(initialCustomTypes))
+  const tree = useMemo(() => buildDirectoryTree(customTypes), [customTypes]);
+  const routeFolder = () => {
+    const routeTree =
+      customTypes === initialCustomTypes ? tree : buildDirectoryTree(initialCustomTypes);
+    return requestedFolder && findFolder(requestedFolder, routeTree)
       ? requestedFolder
-      : (initialCard?.folderId ?? folderIds.campus)
-  );
+      : (initialCard?.folderId ?? folderIds.campus);
+  };
+  const [selectedFolderId, setSelectedFolderId] = useState(routeFolder);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(
     initialCard?.id ?? null
   );
@@ -157,24 +173,65 @@ export function KnowledgeBase({
   const [showConstructor, setShowConstructor] = useState(false);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [isMobileTreeOpen, setIsMobileTreeOpen] = useState(false);
+  const resultsRegion = useRef<HTMLElement>(null);
+  const returnToEditedCard = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const id = returnToEditedCard.current;
+    if (!id || editingCardId) return;
+    returnToEditedCard.current = null;
+    if (selectedCardId !== id) return;
+    const region = resultsRegion.current;
+    const trigger = region?.querySelector<HTMLButtonElement>(
+      `[data-card-edit-trigger="${CSS.escape(id)}"]`
+    );
+    (trigger ?? region)?.focus();
+  }, [editingCardId, selectedCardId]);
+  const mobileTreeToggle = useRef<HTMLButtonElement>(null);
+  useWorkspaceViewMotion(
+    resultsRegion,
+    JSON.stringify([
+      selectedFolderId,
+      selectedCardId,
+      editingCardId,
+      showForm,
+      showConstructor,
+      historicalVersion,
+    ])
+  );
   const searchInput = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState(requestedQuery);
-  const [globalSearch, setGlobalSearch] = useState(
+  const routeGlobalSearch =
     params.get("scope") === "all" ||
-      (!requestedFolder && Boolean(requestedQuery.trim()))
-  );
-  const [typeFilter, setTypeFilter] = useState<CardTypeFilter>(() => {
+    (!requestedFolder && Boolean(requestedQuery.trim()));
+  const [globalSearch, setGlobalSearch] = useState(routeGlobalSearch);
+  const routeTypeFilter = () => {
     const candidate = params.get("type");
     return candidate &&
       (Object.hasOwn(cardIcons, candidate) || isManagedStrategyType(candidate))
       ? (candidate as CardTypeFilter)
       : "all";
-  });
-  const [statusFilter, setStatusFilter] = useState<"all" | CardStatus>(
-    CARD_STATUSES.find((status) => status === params.get("status")) ?? "all"
-  );
+  };
+  const [typeFilter, setTypeFilter] = useState<CardTypeFilter>(routeTypeFilter);
+  const routeStatusFilter =
+    CARD_STATUSES.find((status) => status === params.get("status")) ?? "all";
+  const [statusFilter, setStatusFilter] =
+    useState<"all" | CardStatus>(routeStatusFilter);
+  const [navigationKey, setNavigationKey] = useState(initialNavigationKey);
 
-  const tree = useMemo(() => buildKnowledgeTree(customTypes), [customTypes]);
+  if (navigationKey !== initialNavigationKey) {
+    setNavigationKey(initialNavigationKey);
+    setSelectedFolderId(routeFolder());
+    setSelectedCardId(initialCard?.id ?? null);
+    setGlobalSearch(routeGlobalSearch);
+    setSearchQuery(requestedQuery);
+    setTypeFilter(routeTypeFilter());
+    setStatusFilter(routeStatusFilter);
+    setEditingCardId(null);
+    setShowForm(initialAction === "new" && canAddCard);
+    setShowConstructor(false);
+    setIsMobileTreeOpen(false);
+  }
+
   const selectedFolder = findFolder(selectedFolderId, tree);
   const hasFilters =
     searchQuery.trim().length > 0 ||
@@ -201,7 +258,7 @@ export function KnowledgeBase({
 
   const folderCards = useMemo(() => {
     if (!hasFilters) return scopedCards;
-    return searchKnowledgeCards(scopedCards, searchQuery).filter((card) => {
+    return searchKnowledgeCards(scopedCards, searchQuery, true).filter((card) => {
       const type =
         card.type === "custom" && isManagedStrategyType(card.customTypeId)
           ? card.customTypeId
@@ -244,6 +301,14 @@ export function KnowledgeBase({
   };
 
   const handleSelectFolder = (folderId: string) => {
+    const mobileToggle = mobileTreeToggle.current;
+    if (
+      isMobileTreeOpen &&
+      mobileToggle?.getClientRects().length &&
+      document.getElementById("knowledge-tree-panel")?.contains(document.activeElement)
+    ) {
+      mobileToggle.focus({ preventScroll: true });
+    }
     const next = new URLSearchParams({ folder: folderId });
     if (params.toString() !== next.toString()) {
       router.push(`/knowledge?${next}`, { scroll: false });
@@ -276,6 +341,9 @@ export function KnowledgeBase({
   };
 
   const handleOpenCard = (cardId: string) => {
+    if (resultsRegion.current?.contains(document.activeElement)) {
+      resultsRegion.current.focus({ preventScroll: true });
+    }
     const next = catalogParams();
     if (params.toString() !== next.toString()) {
       router.replaceHistory(`/knowledge?${next}`);
@@ -331,9 +399,14 @@ export function KnowledgeBase({
       });
   }
 
+  const closeCardEditor = () => {
+    returnToEditedCard.current = editingCardId;
+    setEditingCardId(null);
+  };
+
   const handleCardSaved = (card: KnowledgeCard) => {
     handleCardUpdated(card);
-    setEditingCardId(null);
+    closeCardEditor();
   };
 
   const handleTypeCreated = (type: CardTypeWithStats) => {
@@ -367,30 +440,24 @@ export function KnowledgeBase({
       <WorkspaceMasthead
         id="knowledge-title"
         icon={BookOpen}
-        title="База знаний"
-        description="Общие параметры кампуса, вузы-резиденты и совместные проекты."
-      >
-        <div className="data-index-meta">
-          <dl className="data-index-stats">
-            <div>
-              <dt>Карточки</dt>
-              <dd>
-                <AnimatedNumber value={cards.length} />
-              </dd>
-            </div>
-            <div>
-              <dt>Вузы</dt>
-              <dd>
-                <AnimatedNumber value={7} />
-              </dd>
-            </div>
-            <div>
-              <dt>Совместные проекты</dt>
-              <dd>
-                <AnimatedNumber value={jointCount} />
-              </dd>
-            </div>
-          </dl>
+        title="Справочник"
+        description="Сведения о кампусе, вузах-резидентах и совместных проектах."
+        metrics={[
+          {
+            count: cards.length,
+            singular: "карточка",
+            few: "карточки",
+            label: "карточек",
+          },
+          { count: 7, singular: "вуз", few: "вуза", label: "вузов" },
+          {
+            count: jointCount,
+            singular: "совместный проект",
+            few: "совместных проекта",
+            label: "совместных проектов",
+          },
+        ]}
+        note={
           <span className="data-index-role">
             {currentUser ? (
               <ShieldCheck aria-hidden="true" />
@@ -401,13 +468,14 @@ export function KnowledgeBase({
               ? roleShortLabels[currentUser.role]
               : "Гостевой просмотр"}
           </span>
-        </div>
-      </WorkspaceMasthead>
+        }
+      />
 
       <div className="data-index-grid">
         <aside className="data-index-sidebar">
           <div className="mb-3 lg:hidden">
             <Button
+              ref={mobileTreeToggle}
               type="button"
               variant="outline"
               className="data-index-mobile-tree w-full justify-between"
@@ -435,7 +503,7 @@ export function KnowledgeBase({
               !isMobileTreeOpen && "hidden lg:block"
             )}
           >
-            <CardContent className="max-h-[60vh] overflow-y-auto px-2 lg:max-h-[calc(100vh-12rem)]">
+            <CardContent className="data-index-tree-scroll max-h-[60dvh] overflow-y-auto px-1 lg:max-h-[calc(100dvh-12rem)]">
               <KnowledgeTree
                 cards={cards}
                 tree={tree}
@@ -450,7 +518,12 @@ export function KnowledgeBase({
           </Card>
         </aside>
 
-        <section className="data-index-results min-w-0 space-y-5">
+        <section
+          ref={resultsRegion}
+          aria-label="Карточки справочника"
+          tabIndex={-1}
+          className="data-index-results min-w-0 space-y-5"
+        >
           {canModerateCards && <ImportedDraftNotice cards={pendingCards} />}
           {canModerateCards ? (
             <KnowledgeModerationPanel
@@ -471,7 +544,7 @@ export function KnowledgeBase({
               initialCard={editingCard}
               onCreated={handleCreated}
               onUpdated={handleCardSaved}
-              onCancel={() => setEditingCardId(null)}
+              onCancel={closeCardEditor}
             />
           ) : historicalVersion && requestedVersionCard ? (
             <HistoricalKnowledgeVersion
@@ -523,8 +596,16 @@ export function KnowledgeBase({
                 />
               }
               onBack={() => {
+                resultsRegion.current?.focus({ preventScroll: true });
                 router.push(`/knowledge?${catalogParams()}`, { scroll: false });
                 setSelectedCardId(null);
+                requestAnimationFrame(() => {
+                  resultsRegion.current
+                    ?.querySelector<HTMLButtonElement>(
+                      `[data-knowledge-card="${CSS.escape(selectedCard.id)}"]`
+                    )
+                    ?.focus({ preventScroll: true });
+                });
               }}
               onOpenFolder={handleSelectFolder}
               onEdit={() => setEditingCardId(selectedCard.id)}
@@ -572,7 +653,7 @@ export function KnowledgeBase({
                           ? "Результаты поиска и фильтрации"
                           : selectedFolder
                             ? getFolderDisplayName(selectedFolder)
-                            : "База знаний"}
+                            : "Справочник"}
                       </h2>
                       {!globalSearch && selectedFolder?.description && (
                         <CardDescription>
@@ -580,18 +661,17 @@ export function KnowledgeBase({
                         </CardDescription>
                       )}
                     </div>
-                    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                    <div className="data-folder-actions">
                       {canUseConstructor ? (
                         <Button
                           type="button"
-                          className="h-10 flex-1 sm:h-8 sm:flex-none"
                           variant={showConstructor ? "outline" : "secondary"}
                           onClick={() => {
                             setShowConstructor((value) => !value);
                             setShowForm(false);
                           }}
                         >
-                          <Settings2 className="h-4 w-4" />
+                          <Settings2 aria-hidden="true" />
                           {showConstructor
                             ? "Скрыть конструктор"
                             : "Конструктор типов"}
@@ -610,26 +690,42 @@ export function KnowledgeBase({
                       {canAddCard && !showingArticles ? (
                         <Button
                           type="button"
-                          className="h-10 flex-1 sm:h-8 sm:flex-none"
                           onClick={() => {
                             setShowForm((value) => !value);
                             setShowConstructor(false);
                           }}
                           variant={showForm ? "outline" : "default"}
                         >
-                          <Plus className="h-4 w-4" />
+                          <Plus aria-hidden="true" />
                           {showForm ? "Скрыть форму" : "Добавить карточку"}
                         </Button>
                       ) : null}
                       {mediaEnabled && canAddCard && !showingArticles && (
-                        <Button variant="outline" nativeButton={false}
-                          render={<Link href="/knowledge/import" />}>
+                        <Link
+                          href="/knowledge/import"
+                          data-slot="button"
+                          className={buttonVariants({ variant: "outline" })}
+                        >
                           <FileText aria-hidden="true" /> Разобрать документ
-                        </Button>
+                        </Link>
                       )}
                     </div>
                   </div>
 
+                  {!globalSearch && selectedFolderId === folderIds.campus && (
+                    <nav aria-label="Обзор кампуса" className="data-folder-navigation">
+                      {cards.some(card => card.id === "campus-passport" && card.type === "campus") && (
+                        <button type="button" onClick={() => handleOpenCard("campus-passport")}>
+                          Паспорт кампуса
+                        </button>
+                      )}
+                      {selectedFolder?.children?.map(child => (
+                        <button type="button" key={child.id} onClick={() => handleSelectFolder(child.id)}>
+                          {getFolderDisplayName(child)}
+                        </button>
+                      ))}
+                    </nav>
+                  )}
                   {!globalSearch && selectedFolder?.kind === "university" && (
                     <UniversityFolderLinks folder={selectedFolder} />
                   )}
@@ -740,7 +836,7 @@ export function KnowledgeBase({
                       >
                         <option value="all">Любой статус</option>
                         <option value="approved">Утверждена</option>
-                        <option value="pending">На подтверждении</option>
+                        <option value="pending">На согласовании</option>
                         <option value="rejected">Отклонена</option>
                       </select>
                     )}
@@ -886,6 +982,8 @@ export function KnowledgeBase({
                     );
 
                     const Icon = cardIcons[card.type];
+                    const officialTitle = alternativeNameResultTitle(card, searchQuery);
+                    const resultTitle = officialTitle ?? card.title;
 
                     return (
                       <Card
@@ -895,7 +993,8 @@ export function KnowledgeBase({
                       >
                         <button
                           type="button"
-                          aria-label={`Открыть карточку: ${card.title}`}
+                          data-knowledge-card={card.id}
+                          aria-label={`Открыть карточку: ${resultTitle}`}
                           onClick={() => handleOpenCard(card.id)}
                           className="data-index-record-link"
                         >
@@ -970,8 +1069,15 @@ export function KnowledgeBase({
 
                             <div className="space-y-1">
                               <h2 className="data-record-title">
-                                {card.title}
+                                {resultTitle}
                               </h2>
+                              {officialTitle && <p className="text-sm font-medium text-primary">Найдено по альтернативному названию</p>}
+                              {isJointProject(card) && <p className="text-sm text-muted-foreground">
+                                {card.participantUniversityIds.map(id => {
+                                  const status = currentUser && getParticipantApprovals(card).includes(id) ? " · подтверждено" : "";
+                                  return getUniversityName(id) + status;
+                                }).join(" / ")}
+                              </p>}
                               <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">
                                 {(searchQuery
                                   ? getSearchFragment(card, searchQuery)
