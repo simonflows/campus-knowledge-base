@@ -1,4 +1,3 @@
-import canonMark from "@/app/icon.svg";
 import { cn } from "@/lib/utils";
 
 export function CampusMark({ className }: { className?: string }) {
@@ -11,9 +10,9 @@ export function CampusMark({ className }: { className?: string }) {
       aria-hidden="true"
       focusable="false"
     >
-      <use href={`${canonMark.src}#foot`} />
-      <use href={`${canonMark.src}#spine`} />
-      <use href={`${canonMark.src}#arm`} />
+      <use href="/icon.svg#foot" />
+      <use href="/icon.svg#spine" />
+      <use href="/icon.svg#arm" />
     </svg>
   );
 }
