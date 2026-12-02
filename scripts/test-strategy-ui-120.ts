@@ -236,12 +236,17 @@ export async function runStrategyUi(page: Page, base: string) {
   async function noOverflow() {
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({ width, height: 900 });
+      const scrollWidth = await page.evaluate(async () => {
+        // Inspect the painted responsive layout after changing the viewport.
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        );
+        return document.documentElement.scrollWidth;
+      });
       assert.equal(
-        await page.evaluate(
-          () => window.document.documentElement.scrollWidth <= innerWidth + 1
-        ),
+        scrollWidth <= width + 1,
         true,
-        `Переполнение на ширине ${width}`
+        `Переполнение на ширине ${width}: ${scrollWidth}px`
       );
     }
   }
@@ -302,7 +307,9 @@ export async function runStrategyUi(page: Page, base: string) {
     })
   );
   assert.equal(document.status, "pending");
-  const approve = page.getByRole("button", { name: "Одобрить", exact: true });
+  const approve = page
+    .getByRole("region", { name: "Решение по карточке" })
+    .getByRole("button", { name: "Одобрить", exact: true });
   assert.equal(
     (await writeCard(approve, `${responsePath}/${document.id}/moderation`))
       .status,

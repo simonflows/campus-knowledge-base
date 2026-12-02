@@ -6,29 +6,58 @@ import { BROWSER_DEMO_KEY } from "../lib/browser-demo";
 
 export async function runFollowupBrowserChecks(page: Page, base: string) {
   const title = "QA удаление " + randomUUID();
-  await page.goto(base + "/editor");
+  const draftsApi = base + "/api/editor/drafts";
+  await page.goto(base + "/editor?view=article");
   assert.equal(await page.locator("header a[href$='/demo']").count(), 0, "The working header does not link to the retired demo");
+  const drafts = page.getByRole("complementary", { name: "Список черновиков", exact: true });
+  const draftIndex = drafts.locator("#draft-index");
+  const listedDraft = draftIndex.getByRole("button").filter({
+    has: page.getByText(title, { exact: true }),
+  });
+  async function showDraftList() {
+    await drafts.waitFor();
+    const toggle = drafts.getByRole("button", { name: /^Черновики\s+\d+$/u });
+    if (await toggle.isVisible() && await toggle.getAttribute("aria-expanded") === "false") {
+      await toggle.click();
+    }
+    await draftIndex.waitFor();
+  }
+
   await page.getByLabel("Заголовок", { exact: true }).fill(title);
   await page.getByLabel("Лид", { exact: true }).fill("Синтетический черновик для проверки удаления.");
   const saving = page.waitForResponse(response =>
-    response.url() === base + "/api/editor/drafts" && response.request().method() === "POST"
+    response.url() === draftsApi && response.request().method() === "POST"
   );
   await page.getByRole("button", { name: "Сохранить черновик", exact: true }).click();
   const created = await saving;
   assert.equal(created.status(), 201);
   const document = await created.json();
+  await showDraftList();
+  await listedDraft.waitFor();
   await page.getByRole("button", { name: "Удалить черновик", exact: true }).click();
   const confirmation = page.getByRole("dialog", { name: "Удалить черновик?", exact: true });
   await confirmation.getByRole("button", { name: "Отмена", exact: true }).click();
   await confirmation.waitFor({ state: "hidden" });
-  assert.equal((await page.request.get(base + "/api/editor/drafts/" + document.id)).status(), 200);
+  assert.equal((await page.request.get(draftsApi + "/" + document.id)).status(), 200);
   await page.getByRole("button", { name: "Удалить черновик", exact: true }).click();
   await confirmation.getByRole("button", { name: "Удалить", exact: true }).click();
   await confirmation.waitFor({ state: "hidden" });
-  assert.equal((await page.request.get(base + "/api/editor/drafts/" + document.id)).status(), 404);
-  await page.reload();
-  await page.getByRole("heading", { name: "Умный редактор", exact: true }).waitFor();
-  assert.equal(await page.getByText(title, { exact: true }).count(), 0);
+  assert.equal((await page.request.get(draftsApi + "/" + document.id)).status(), 404);
+  const [reloadedDrafts] = await Promise.all([
+    page.waitForResponse(response =>
+      response.url() === draftsApi && response.request().method() === "GET"
+    ),
+    page.reload(),
+  ]);
+  assert.ok(reloadedDrafts.ok(), "The article drafts list reloads successfully");
+  const { documents } = await reloadedDrafts.json() as { documents: { id: string }[] };
+  assert.ok(documents.every(({ id }) => id !== document.id), "The reloaded list omits the deleted draft ID");
+  await showDraftList();
+  await page.waitForFunction(count =>
+    window.document.querySelectorAll("#draft-index .desk-draft-row").length === count,
+    documents.length
+  );
+  assert.equal(await listedDraft.count(), 0, "The deleted draft is absent from the article drafts list");
 
   const cookiesBefore = await page.context().cookies(base);
   const identityBefore = await (await page.request.get(base + "/api/auth/session")).json();
