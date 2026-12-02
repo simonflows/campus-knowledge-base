@@ -609,6 +609,17 @@ async function verifyDistribution(
     "/editor?run=" + auth.staffResumeId
   );
   await recovery.click();
+  const discardBrief = staff.page.getByRole("dialog", {
+    name: "Перейти без сохранения?",
+    exact: true,
+  });
+  await discardBrief.waitFor();
+  await discardBrief
+    .getByRole("button", { name: "Перейти", exact: true })
+    .click();
+  await staff.page.waitForURL(
+    (address) => address.searchParams.get("run") === auth.staffResumeId
+  );
   await staff.page
     .getByRole("button", { name: "Продолжить подготовку", exact: true })
     .waitFor();
